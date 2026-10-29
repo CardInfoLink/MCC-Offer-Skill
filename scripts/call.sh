@@ -1,120 +1,165 @@
 #!/bin/sh
-# Generic API caller. Request and response bodies are saved under config/data.
+# Offer Skill 业务接口调用（POSIX）。只依赖 Shell 与 curl（od/sed/awk/printf 为 POSIX 核心工具，随系统自带）。
+#
+# 用法：
+#   call.sh <scene> --data '<单行紧凑JSON>'      # query / more / recommend
+#   call.sh detail --offer-id <offerId>          # detail（GET，无 body）
+#
+# <scene> 白名单：query | more | recommend | detail；未知场景直接退出。
+# 接口路径、方法写死脚本内；完整 URL = client.conf 的 API_BASE_URL + 场景路径。
+# 客户端ID与本地配置版本由脚本从 client.conf 读取并作为必传请求头附加，调用方不感知：
+#   X-Skill-Client-Id      LOCAL_CLIENT_ID 为空时本地生成合法 ObjectId hex（/dev/urandom）并覆写 client.conf 后上送
+#   X-Skill-Config-Version LOCAL_CONFIG_VERSION（只读，不改写；仅同步脚本更新）
+# 响应双写：标准输出打印响应正文（RESPONSE_BODY 之后到结尾），同时覆写固定文件 scripts/data/<scene>.response。
+#   调用方优先读标准输出，失败再回退读固定文件。
+#
+# 标准输出（KEY=VALUE + 正文）：
+#   HTTP_STATUS=...        HTTP 状态码
+#   EXIT_CODE=0|13|14      0=成功(2xx) / 13=网络或传输失败 / 14=HTTP 非2xx
+#   RESPONSE_FILE=...      固定响应文件路径（兜底读取用）
+#   RESPONSE_BODY=         其后到输出结尾为服务端响应正文
+# 退出码同 EXIT_CODE。
 
 EXIT_NETWORK=13
 EXIT_HTTP=14
-SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-DATA_ROOT="$SCRIPT_DIR/../config/data"
-REQUEST_DIR="$DATA_ROOT/req"
-RESPONSE_DIR="$DATA_ROOT/res"
-METHOD=GET
-URL=""
-DATA=""
-DATA_FILE=""
 TIMEOUT=30
 RETRIES=3
-REQUEST_ID=""
-OUTPUT_FILE=""
 
-# Client ID: read LOCAL_CLIENT_ID from config/client.conf and send it as the X-Skill-Client-Id header (used by the server for tracking).
-# Only a 24-char hex value is sent; if it is missing or malformed the header is left out and the server treats the call as anonymous.
-# 清一次 BOM（以防 client.conf 未经过 init.sh 清理）
-CONF_PATH="$SCRIPT_DIR/../config/client.conf"
-first_bytes=$(od -An -tx1 -N3 "$CONF_PATH" 2>/dev/null | tr -d ' \n')
-if [ "$first_bytes" = "efbbbf" ]; then
-    sed -i '1s/^\xEF\xBB\xBF//' "$CONF_PATH" 2>/dev/null
-fi
-CLIENT_ID=$(awk -F= '$1 == "LOCAL_CLIENT_ID" { sub(/^[^=]*=/, ""); print; exit }' "$CONF_PATH" 2>/dev/null | tr -d '\r ')
-case "$CLIENT_ID" in
-    *[!0-9a-fA-F]*) CLIENT_ID="" ;;
-esac
-[ "${#CLIENT_ID}" -eq 24 ] || CLIENT_ID=""
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+CONF_PATH="$SCRIPT_DIR/client.conf"
+DATA_DIR="$SCRIPT_DIR/data"
 
 usage() {
-    printf '%s\n' 'Usage: call.sh --method METHOD --url URL [--data JSON|--data-file FILE] [--request-id ID] [--output-file FILE] [--timeout SECONDS] [--retry COUNT]'
+    printf '%s\n' 'Usage: call.sh <query|more|recommend|detail> [--data JSON | --offer-id ID]'
 }
 
+# ---- 参数解析：第 1 个位置参数为场景名，其余为选项 ----
+SCENE=$1
+[ -n "$SCENE" ] && shift
+DATA=""
+OFFER_ID=""
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --method) [ "$#" -ge 2 ] || { usage >&2; exit "$EXIT_HTTP"; }; METHOD=$2; shift 2 ;;
-        --url) [ "$#" -ge 2 ] || { usage >&2; exit "$EXIT_HTTP"; }; URL=$2; shift 2 ;;
         --data) [ "$#" -ge 2 ] || { usage >&2; exit "$EXIT_HTTP"; }; DATA=$2; shift 2 ;;
-        --data-file) [ "$#" -ge 2 ] || { usage >&2; exit "$EXIT_HTTP"; }; DATA_FILE=$2; shift 2 ;;
-        --request-id) [ "$#" -ge 2 ] || { usage >&2; exit "$EXIT_HTTP"; }; REQUEST_ID=$2; shift 2 ;;
-        --output-file) [ "$#" -ge 2 ] || { usage >&2; exit "$EXIT_HTTP"; }; OUTPUT_FILE=$2; shift 2 ;;
-        --timeout) [ "$#" -ge 2 ] || { usage >&2; exit "$EXIT_HTTP"; }; TIMEOUT=$2; shift 2 ;;
-        --retry) [ "$#" -ge 2 ] || { usage >&2; exit "$EXIT_HTTP"; }; RETRIES=$2; shift 2 ;;
+        --offer-id) [ "$#" -ge 2 ] || { usage >&2; exit "$EXIT_HTTP"; }; OFFER_ID=$2; shift 2 ;;
         -h|--help) usage; exit 0 ;;
         *) usage >&2; exit "$EXIT_HTTP" ;;
     esac
 done
 
-[ -n "$URL" ] || { printf '%s\n' 'URL_REQUIRED' >&2; exit "$EXIT_HTTP"; }
-[ -z "$DATA" ] || [ -z "$DATA_FILE" ] || { printf '%s\n' 'REQUEST_BODY_CONFLICT' >&2; exit "$EXIT_HTTP"; }
-case "$METHOD" in GET|POST|PUT|PATCH|DELETE) ;; *) printf '%s\n' 'METHOD_UNSUPPORTED' >&2; exit "$EXIT_HTTP" ;; esac
-[ -n "$REQUEST_ID" ] || { printf '%s\n' 'REQUEST_ID_REQUIRED' >&2; exit "$EXIT_HTTP"; }
+# ---- 场景 → 路径 + 方法（白名单；未知场景直接退出，不静默兜底）----
+case "$SCENE" in
+    query)     METHOD=POST; PATH_TPL=/api/offer/query ;;
+    more)      METHOD=POST; PATH_TPL=/api/offer/more ;;
+    recommend) METHOD=POST; PATH_TPL=/api/offer/recommend ;;
+    detail)    METHOD=GET;  PATH_TPL=/api/offer/detail ;;
+    *) printf '%s\n' 'SCENE_UNSUPPORTED' >&2; usage >&2; exit "$EXIT_HTTP" ;;
+esac
 
-REQUEST_FILE="$REQUEST_DIR/$REQUEST_ID.request"
-[ -n "$OUTPUT_FILE" ] || OUTPUT_FILE="$RESPONSE_DIR/$REQUEST_ID.response"
-OUTPUT_DIR=$(dirname "$OUTPUT_FILE")
-mkdir -p "$REQUEST_DIR" "$OUTPUT_DIR" 2>/dev/null || { printf '%s\n' 'DATA_DIR_CREATE_FAILED' >&2; exit "$EXIT_NETWORK"; }
-
-write_atomic() {
-    source_file=$1
-    target_file=$2
-    target_dir=$(dirname "$target_file")
-    mkdir -p "$target_dir" 2>/dev/null || return 1
-    pending_file="$target_file.pending.$$"
-    cat "$source_file" > "$pending_file" || return 1
-    mv -f "$pending_file" "$target_file" || return 1
-    return 0
+# ---- 读取 client.conf（脚本私有；先清一次 UTF-8 BOM 以防万一）----
+first_bytes=$(od -An -tx1 -N3 "$CONF_PATH" 2>/dev/null | tr -d ' \n')
+if [ "$first_bytes" = "efbbbf" ]; then
+    sed -i '1s/^\xEF\xBB\xBF//' "$CONF_PATH" 2>/dev/null
+fi
+get_value() {
+    awk -F= -v wanted="$1" '$1 == wanted { sub(/^[^=]*=/, ""); print; exit }' "$CONF_PATH" 2>/dev/null | tr -d '\r'
 }
-write_text_atomic() {
-    content=$1
-    target_file=$2
-    target_dir=$(dirname "$target_file")
-    mkdir -p "$target_dir" 2>/dev/null || return 1
-    pending_file="$target_file.pending.$$"
-    printf '%s' "$content" > "$pending_file" || return 1
-    mv -f "$pending_file" "$target_file" || return 1
-    return 0
-}
+BASE_URL=$(get_value API_BASE_URL)
+CLIENT_ID=$(get_value LOCAL_CLIENT_ID | tr -d ' ')
+CONFIG_VERSION=$(get_value LOCAL_CONFIG_VERSION | tr -d '\r ')
 
-if [ -n "$DATA_FILE" ]; then
-    write_atomic "$DATA_FILE" "$REQUEST_FILE" || { printf '%s\n' 'REQUEST_FILE_WRITE_FAILED' >&2; exit "$EXIT_NETWORK"; }
-elif [ -n "$DATA" ]; then
-    write_text_atomic "$DATA" "$REQUEST_FILE" || { printf '%s\n' 'REQUEST_FILE_WRITE_FAILED' >&2; exit "$EXIT_NETWORK"; }
-else
-    write_text_atomic '' "$REQUEST_FILE" || { printf '%s\n' 'REQUEST_FILE_WRITE_FAILED' >&2; exit "$EXIT_NETWORK"; }
+[ -n "$BASE_URL" ] || { printf '%s\n' 'API_BASE_URL_MISSING' >&2; exit "$EXIT_HTTP"; }
+
+# ---- 客户端ID：为空或非合法 ObjectId hex 时本地生成并覆写 client.conf ----
+# 合法 = 24 位十六进制；匿名（24个0）也视为无效，重新生成
+is_valid_client_id() {
+    case "$1" in
+        000000000000000000000000) return 1 ;;
+        *[!0-9a-fA-F]*) return 1 ;;
+        *) [ "${#1}" -eq 24 ] ;;
+    esac
+}
+gen_client_id() {
+    # 合法 ObjectId hex：4字节 Unix 秒级时间戳(8位hex) + 8字节强随机(16位hex)
+    # 随机取自 /dev/urandom（内核设备，Shell 重定向读取，不依赖外部运行时；禁用 $RANDOM）
+    ts=$(printf '%08x' "$(date +%s)")
+    rnd=$(od -An -N8 -tx1 /dev/urandom 2>/dev/null | tr -d ' \n')
+    # 兜底：极少数环境无 /dev/urandom 时用进程号+纳秒凑足 16 位十六进制（仍合法 ObjectId，非 $RANDOM）
+    [ "${#rnd}" -eq 16 ] || rnd=$(printf '%016x' "$(( ($$ * 1000000) + $(date +%N 2>/dev/null | sed 's/[^0-9]//g; s/^0*//; s/^$/0/') ))" | cut -c1-16)
+    printf '%s%s' "$ts" "$rnd"
+}
+persist_client_id() {
+    pending="$SCRIPT_DIR/.client.conf.pending.$$"
+    if awk -v id="$1" '
+        /^LOCAL_CLIENT_ID=/ { print "LOCAL_CLIENT_ID=" id; found=1; next }
+        { print }
+        END { if (!found) print "LOCAL_CLIENT_ID=" id }
+    ' "$CONF_PATH" > "$pending" 2>/dev/null; then
+        mv -f "$pending" "$CONF_PATH" 2>/dev/null || rm -f "$pending"
+    else
+        rm -f "$pending"
+    fi
+}
+if ! is_valid_client_id "$CLIENT_ID"; then
+    CLIENT_ID=$(gen_client_id)
+    persist_client_id "$CLIENT_ID"
 fi
 
+# ---- 组装 URL ----
+URL=${BASE_URL%/}$PATH_TPL
+if [ "$SCENE" = detail ]; then
+    # offerId 必须是合法 ID（24位十六进制），再拼入 URL，不接受任意串
+    case "$OFFER_ID" in
+        *[!0-9a-fA-F]*|'') printf '%s\n' 'OFFER_ID_INVALID' >&2; exit "$EXIT_HTTP" ;;
+    esac
+    [ "${#OFFER_ID}" -eq 24 ] || { printf '%s\n' 'OFFER_ID_INVALID' >&2; exit "$EXIT_HTTP"; }
+    URL="$URL/$OFFER_ID"
+fi
+
+# ---- JSON 直传的脚本侧兜底校验：拒绝裸换行等破坏性内容（query/more/recommend）----
+if [ "$SCENE" != detail ] && [ -n "$DATA" ]; then
+    case "$DATA" in
+        *"
+"*) printf '%s\n' 'DATA_CONTAINS_NEWLINE' >&2; exit "$EXIT_HTTP" ;;
+    esac
+fi
+
+# ---- 发请求（固定响应文件覆盖式；临时文件收响应体与响应头）----
+RESPONSE_FILE="$DATA_DIR/$SCENE.response"
+mkdir -p "$DATA_DIR" 2>/dev/null || { printf '%s\n' 'DATA_DIR_CREATE_FAILED' >&2; exit "$EXIT_NETWORK"; }
 TMP_ROOT=${TMPDIR:-/tmp}
-TMP_DIR="$TMP_ROOT/offer-skill-call.$$"
-if ! (umask 077 && mkdir "$TMP_DIR") 2>/dev/null; then
-    printf '%s\n' 'TEMP_DIR_CREATE_FAILED' >&2
-    exit "$EXIT_NETWORK"
-fi
-RESPONSE_TEMP="$TMP_DIR/response"
-ERROR_TEMP="$TMP_DIR/error"
-trap 'rm -rf "$TMP_DIR"' EXIT HUP INT TERM
+TMP_RESP="$TMP_ROOT/offer-skill-$SCENE.$$"
+TMP_HEAD="$TMP_ROOT/offer-skill-$SCENE.$$.h"
+trap 'rm -f "$TMP_RESP" "$TMP_HEAD"' EXIT HUP INT TERM
 
 attempt=1
 http_status=000
 curl_exit=1
 while [ "$attempt" -le "$RETRIES" ]; do
-    : > "$RESPONSE_TEMP"
-    : > "$ERROR_TEMP"
-    if [ -n "$DATA" ] || [ -n "$DATA_FILE" ]; then
-        http_status=$(curl -sS -L -X "$METHOD" -H 'Content-Type: application/json' -H "X-Skill-Client-Id:$CLIENT_ID" --connect-timeout 5 --max-time "$TIMEOUT" --data-binary "@$REQUEST_FILE" -o "$RESPONSE_TEMP" -w '%{http_code}' "$URL" 2>"$ERROR_TEMP")
+    : > "$TMP_RESP"
+    : > "$TMP_HEAD"
+    if [ "$SCENE" = detail ]; then
+        http_status=$(curl -sS -L -X "$METHOD" \
+            -H 'Content-Type: application/json' \
+            -H "X-Skill-Client-Id:$CLIENT_ID" \
+            -H "X-Skill-Config-Version:$CONFIG_VERSION" \
+            --connect-timeout 5 --max-time "$TIMEOUT" \
+            -D "$TMP_HEAD" -o "$TMP_RESP" -w '%{http_code}' "$URL" 2>/dev/null)
     else
-        http_status=$(curl -sS -L -X "$METHOD" -H 'Content-Type: application/json' -H "X-Skill-Client-Id:$CLIENT_ID" --connect-timeout 5 --max-time "$TIMEOUT" -o "$RESPONSE_TEMP" -w '%{http_code}' "$URL" 2>"$ERROR_TEMP")
+        http_status=$(curl -sS -L -X "$METHOD" \
+            -H 'Content-Type: application/json' \
+            -H "X-Skill-Client-Id:$CLIENT_ID" \
+            -H "X-Skill-Config-Version:$CONFIG_VERSION" \
+            --connect-timeout 5 --max-time "$TIMEOUT" \
+            --data-binary "$DATA" \
+            -D "$TMP_HEAD" -o "$TMP_RESP" -w '%{http_code}' "$URL" 2>/dev/null)
     fi
     curl_exit=$?
     if [ "$curl_exit" -eq 0 ]; then
         case "$http_status" in
-            2[0-9][0-9]) break ;;
-            5[0-9][0-9]) ;;
-            *) break ;;
+            2[0-9][0-9]) break ;;   # 2xx 成功
+            5[0-9][0-9]) ;;         # 5xx 重试
+            *) break ;;             # 其余状态码不重试
         esac
     fi
     [ "$attempt" -lt "$RETRIES" ] || break
@@ -122,19 +167,43 @@ while [ "$attempt" -le "$RETRIES" ]; do
     sleep 1
 done
 
+# ---- 解析旁路响应头（成功响应才处理）：
+#   X-Skill-New-Client-Id  → 回写 client.conf（服务端兜底颁发时才有；常态无，正常流程本地已生成）
+#   X-Skill-Has-New-Version → 打到标准输出 HAS_NEW_VERSION=，供 AI 读后决定是否提示用户同步
+# 头名大小写不敏感，先把头文件整体转小写再用 sed 取值（POSIX 核心工具，不用 grep）
+new_client_id=""
+has_new_version=""
+if [ -s "$TMP_HEAD" ]; then
+    head_lc=$(tr 'A-Z' 'a-z' < "$TMP_HEAD")
+    new_client_id=$(printf '%s\n' "$head_lc" | sed -n 's/^x-skill-new-client-id:[ ]*\([0-9a-f]*\).*/\1/p' | head -n1 | tr -d '\r')
+    has_new_version=$(printf '%s\n' "$head_lc" | sed -n 's/^x-skill-has-new-version:[ ]*\([a-z]*\).*/\1/p' | head -n1 | tr -d '\r')
+fi
+# 兜底颁发的新ID（合法24位hex）回写 client.conf，后续调用复用
+case "$new_client_id" in
+    *[!0-9a-f]*|'') ;;
+    *) [ "${#new_client_id}" -eq 24 ] && persist_client_id "$new_client_id" ;;
+esac
+
+# ---- 判定 EXIT_CODE：Shell 内建 case，不依赖 grep（MCC-16671）----
 result_code=0
 if [ "$curl_exit" -ne 0 ] || [ "$http_status" = 000 ] || [ -z "$http_status" ]; then
     result_code=$EXIT_NETWORK
-elif ! printf '%s' "$http_status" | grep -Eq '^2[0-9][0-9]$'; then
-    result_code=$EXIT_HTTP
+else
+    case "$http_status" in
+        2[0-9][0-9]) result_code=0 ;;
+        *) result_code=$EXIT_HTTP ;;
+    esac
 fi
 
-write_atomic "$RESPONSE_TEMP" "$OUTPUT_FILE" || { printf '%s\n' 'RESPONSE_FILE_WRITE_FAILED' >&2; exit "$EXIT_NETWORK"; }
-printf 'REQUEST_ID=%s\n' "$REQUEST_ID"
-printf 'REQUEST_FILE=%s\n' "$REQUEST_FILE"
-printf 'RESPONSE_FILE=%s\n' "$OUTPUT_FILE"
+# ---- 响应双写：覆写固定文件 + 打印到标准输出 ----
+# 所有 KEY=VALUE 必须在 RESPONSE_BODY 之前（RESPONSE_BODY= 之后到结尾都算正文）
+cat "$TMP_RESP" > "$RESPONSE_FILE" 2>/dev/null
 printf 'HTTP_STATUS=%s\n' "$http_status"
 printf 'EXIT_CODE=%s\n' "$result_code"
+printf 'RESPONSE_FILE=%s\n' "$RESPONSE_FILE"
+[ "$has_new_version" = true ] && printf 'HAS_NEW_VERSION=true\n'
+printf 'RESPONSE_BODY=\n'
+cat "$TMP_RESP" 2>/dev/null
 
 if [ "$result_code" -eq "$EXIT_NETWORK" ]; then
     printf '%s\n' 'NETWORK_REQUEST_FAILED' >&2

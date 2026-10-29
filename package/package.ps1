@@ -218,8 +218,8 @@ foreach ($platform in @('workbuddy', 'doubaowork')) {
     $TargetDir = Join-Path $PackageDir $DirName
     $null = New-Item -ItemType Directory -Path $TargetDir -Force
 
-    # 复制源目录的所有子目录
-    foreach ($dir in @('scripts', 'sub-skills', 'config', 'references')) {
+    # 复制源目录的所有子目录（config 已并入 scripts，不再单列）
+    foreach ($dir in @('scripts', 'sub-skills', 'references')) {
         $src = Join-Path $SourceRoot $dir
         $dst = Join-Path $TargetDir $dir
         if (Test-Path -LiteralPath $src -PathType Container) {

@@ -6,7 +6,7 @@ compatibility: Requires POSIX Shell or Windows PowerShell, curl/curl.exe, and ne
 metadata:
   display_name: 万事达信用卡权益 Skill
   category: productivity
-  version: 0.1.0
+  version: 0.2.0
   author: CardInfoLink
   homepage: https://github.com/CardInfoLink/MCC-Offer-Skill
   slug: mcc-offer-skill
@@ -14,123 +14,86 @@ metadata:
 
 # Offer Skill
 
-## 1. 定位与范围
+本 Skill 从 EverySkill 检索、查看、发现万事达信用卡 Offer。一次请求做三件事：**选脚本套件 → 路由到一个场景 → 调 call 脚本拿结果**。公共约定在本文件，各场景的业务解读在对应子 SKILL。
 
-本 Skill 只负责从 EverySkill 检索、查看和展示万事达信用卡 Offer：
+## 1. 范围
 
-- 按用户表达检索可用权益；
-- 查看已确定 Offer 的详情；
-- 基于已确定 Offer 查找相似权益；
-- 继续浏览当前查询的更多结果。
+用户有消费场景（吃喝玩乐、住宿、购物、出行、亲子、演出等）就属于范围内，不要求用户明说"权益""优惠"。范围内必须调本 Skill 检索，不用通用知识自行推荐商户。办卡、额度、账单、还款、支付失败、账户安全、写代码、天气、闲聊属于范围外，简短说明本 Skill 只负责权益检索。
 
-范围判断看用户是否有消费场景，不要求用户明确说“权益”或“优惠”。吃喝玩乐、住宿、购物、出行、亲子、演出等场景属于范围内；办卡、额度、账单、还款、挂失、支付失败、账户安全、写代码、天气和普通闲聊属于范围外。
+## 2. 脚本套件（首次进入时定一次）
 
-范围内必须先调用 Skill 检索，不能用通用知识自行推荐商户或权益。范围外只需简短说明本 Skill 只负责权益检索，不调用权益接口代替处理。
+首次进入本 Skill 时按宿主环境固定脚本套件，本会话不再切换：
 
-## 2. 职责边界
+- Windows PowerShell → `scripts/*.ps1`
+- Linux / macOS / Git Bash / WSL 等 POSIX Shell → `scripts/*.sh`
+- 识别不出受支持的 Shell → 提示用户切到 Git Bash / WSL / PowerShell，不发请求
 
-主 SKILL 只负责：
+## 3. 场景路由
 
-1. 新对话首次进入时的初始化入口；
-2. 根据会话状态选择唯一场景入口；
-3. 规定脚本、文件、响应和事实边界。
+把用户这句话路由到**一个**场景，命中即读对应子 SKILL（只读那一个，它自包含）：
 
-详细的条件提取、请求字段、接口契约、会话状态、响应展示和清理规则分别由子 SKILL 负责：
+| 场景 | 命中信号 | 子 SKILL |
+|---|---|---|
+| 分页 more | 明确说"更多 / 下一页 / 再来一些"，且会话里有 `queryCacheId` | `sub-skills/more.md` |
+| 详情 detail | 明确指向已展示列表里的某个 Offer（"第 2 个""星巴克那个"） | `sub-skills/detail.md` |
+| 相似 recommend | 明确说"类似 / 相似 / 还有像这样的" | `sub-skills/recommend.md` |
+| 同步 sync | 明确说"同步 / 更新 / 拉最新"，或 §5 旁路提示后用户同意 | `sub-skills/sync.md` |
+| 查询 query | 以上都不是：任何自然语言权益需求、换话题、改条件、模糊需求 | `sub-skills/query.md` |
 
-- `sub-skills/common.md`：脚本参数、JSON 文件入参、请求 ID、响应判定、会话状态和清理；
-- `sub-skills/query.md`：查询词、意图标签、地区/银行/时间条件和查询接口；
-- `sub-skills/detail.md`：详情接口和详情展示；
-- `sub-skills/recommend.md`：相似推荐接口和展示；
-- `sub-skills/more.md`：分页接口和会话条件复用；
-- `sub-skills/result.md`：查询、分页、相似推荐的最终回复格式。
+- **明确指令**（more/detail/recommend/sync）才走对应分支；**自然语言意图一律落 query**，拿不准也落 query。
+- more/detail/recommend 前置不满足（没有 `queryCacheId`、对不上已展示 Offer）时按新查询进 query。
+- 一句里既要同步又要查询：先 sync 再按业务场景查询。
 
-`references/` 中的接口文档路径均相对于**技能根目录**（包含本 `SKILL.md` 的目录），不是相对于 `sub-skills/` 目录；例如 `references/api-offer-query.md`，不要写成 `../references/...`。
+`references/api-offer-*.md` 是开发者维护接口契约的参考，不在运行链路中，不读；运行所需字段已内联在各子 SKILL。
 
-## 3. 新对话初始化
+## 4. 调用约定（业务场景共用）
 
-“新对话”指当前 Agent 会话首次进入本 Skill，不是每一条用户消息。
+只提供"场景名 + 该场景入参"，URL 与请求头由脚本组装：
 
-首次进入按以下顺序执行：
-
-```text
-读取本 SKILL.md
-→ 判断宿主环境和可用脚本
-→ 运行 scripts/init（环境检查 + 配置同步）
-→ 只检查输出中的 READY
-→ READY=YES 后建立会话状态
-→ 根据用户请求选择一个场景入口
-→ 一次性读取该入口声明的全部依赖
+```sh
+sh scripts/call.sh query --data '<单行紧凑JSON>'
+sh scripts/call.sh more --data '<单行紧凑JSON>'
+sh scripts/call.sh recommend --data '<单行紧凑JSON>'
+sh scripts/call.sh detail --offer-id <offerId>
 ```
 
-脚本选择：POSIX/Linux/macOS/Git Bash/WSL 使用 `scripts/init.sh`；Windows PowerShell 使用 `scripts/init.ps1`。
+PowerShell 对应 `call.ps1 query -Data '...'` / `call.ps1 detail -OfferId <offerId>`。
 
-`READY=NO` 时停止，不发起任何业务请求，不使用未确认的本地字典凑合回答。首次同步失败或字典缺失时，按 `NOT_READY_REASON` 给出简短提示；同一对话后续消息重新尝试初始化。
+- 查询/分页/相似用 `--data` 传**单行紧凑 JSON**；详情用 `--offer-id`，无 body。
+- 请求 JSON 不写进回复，只作参数传给脚本。
+- `offerId` 必须是已确认的合法 Offer ID（24 位十六进制）。
 
-同一对话中已经返回 `READY=YES` 后：
+## 5. 响应处理（业务场景共用）
 
-- 不重复运行 `init`；
-- 不重复同步配置；
-- 复用已加载的字典和会话状态；
-- 只有会话状态失效、地址/环境变化或当前场景依赖尚未读取时，才重新处理对应前置。
+脚本标准输出形如 `HTTP_STATUS=` / `EXIT_CODE=` / `RESPONSE_FILE=` / `RESPONSE_BODY=` + 正文。
 
-“详情”“更多”“相似推荐”不触发重复同步。配置同步按脚本和本地状态规则执行，不提供用户主动刷新入口。
+1. **优先读 `RESPONSE_BODY=` 之后的正文**；为空或解析失败才回退读 `RESPONSE_FILE`。
+2. 先看 `EXIT_CODE` 再看顶层 `code`，分两类：
+   - **成功**：`EXIT_CODE=0` 且 `code=S000000`（含 `isDefault=true`）→ 展示。
+   - **异常**：`EXIT_CODE` 为 13/14，或 `code` 非 `S000000`（详情的 `F080104` 除外，见 `detail.md`）→ 说明权益数据服务暂时不可用、保留当前条件、建议稍后重试。
+   - 查询/分页/相似不会因参数不规范报业务错误，最坏以 `isDefault=true` 兜底，**不要提示用户"参数错误"**。
+3. 脚本标准输出若出现 `HAS_NEW_VERSION=true` 行（本地权益库有新版本）：**先正常展示结果**，末尾再附一句"当前权益库数据存在新版本，是否需要同步？不同步不影响查询，但部分新权益可能匹配不到"，用户同意后走 sync。绝不因有新版本中断本次查询。（客户端ID若需更新由脚本自行处理，无 `HAS_NEW_VERSION` 行则无需任何额外动作。）
 
-## 4. 场景路由
+## 6. 同步
 
-按顺序判断，命中即停，只加载命中的入口：
+同步不自动发生，只在用户明确要求（或 §5 旁路提示后同意）时走 sync 场景。不同步不影响查询。
 
-| 顺序 | 用户意图 | 必要条件 | 入口 | 条件不满足时 |
-|---|---|---|---|---|
-| 1 | 更多、下一页、再来一些 | 会话有可用 `queryCacheId` | `sub-skills/more.md` | 当作新查询进入 `query.md` |
-| 2 | 某个 Offer 的详情 | 能从最近展示列表唯一确定 `offerId` | `sub-skills/detail.md` | 请用户指明已展示的 Offer；不能猜 |
-| 3 | 相似、类似权益 | 能确定 `baseOfferId` | `sub-skills/recommend.md` | 请用户先选择或查看一个 Offer |
-| 4 | 其他范围内需求、条件修改、换话题或需求模糊 | — | `sub-skills/query.md` | — |
+## 7. 事实与渲染铁律（所有回复共用）
 
-追加或修改条件、换话题都是新查询，不是分页；具体条件是否沿用由 `query.md` 的条件继承规则决定。未知字符串不能当作已确认的 Offer ID。
+- 只展示服务端真实返回的字段，不补造标题、商户、描述、地区、Offer ID、链接、权益条件、适合人群。
+- `offerUrl` 原样输出，不改域名/路径/query。平台拦截链接时改写为"参与链接暂不可用"，保留其他事实。
+- 内部分数（`matchScore` / `relevanceScore` / 命中分）不展示，不当作优惠力度或评价。
+- 日期按服务端返回值展示，不延长有效期，不推荐已过期 Offer。
+- Offer 标题：`merchantName` 非空用 `【商户名】Offer 标题`，为空只写标题。
+- 参与链接用 Markdown 链接，文字"查看权益"或"参与详情"。
+- 用 Markdown 组织回复；不复述用户需求、不汇报处理动作、不把同一段说两遍。
+- 过程静默：工具调用、读文件、脚本输出、请求 JSON、文件路径、原始响应、内部 Offer ID、意图分析都不展示。调用前最多提示一次"正在为您查找权益……"。
 
-## 5. 业务请求执行契约
+## 8. 会话状态（不随请求清理）
 
-同一对话初始化成功且目标入口依赖已完整读取后，业务请求按以下顺序执行：
+- 本会话选定的脚本套件（.sh/.ps1）。
+- 查询/推荐成功后保存：`queryCacheId`、`currentPage`/`totalPages`/`hasMore`、**合并后实际发送的** `searchInfo` 或 `intentTags` 和 `filters`（推荐为 `baseOfferId`，标明哪些沿用上一轮）、`isDefault` 及来源。
+- 展示的 Offer：最近一页的序号、`offerId`、标题、商户，用于解析"第 2 个""星巴克那个"。
+- 翻页必带首次全部条件；缓存过期服务端返新 `queryCacheId` 立即替换旧的；新查询替换当前列表与 `queryCacheId`。
 
-```text
-生成 UTF-8 无 BOM 的 JSON 请求文件
-→ 使用当前环境对应的 call 脚本，并通过 JSON 文件入参
-→ 读取标准输出中的 RESPONSE_FILE
-→ 读取 RESPONSE_FILE 原文
-→ 先检查脚本退出码，再检查顶层 code
-→ 按目标子 SKILL 解析和保存会话状态
-→ 按 result.md/detail.md 完成最终回复
-→ 回复完成后清理本次请求文件
-```
-
-硬性规则：
-
-- 只有 `init`、`call`、`clean` 三类脚本；禁止推断或调用 `query.ps1`、`query.sh`、`search.ps1` 或其他不存在的脚本；
-- 所有业务请求必须通过 `call`；禁止直接调用 curl、接口 URL 或其他 HTTP 客户端；
-- `call` 必须使用 JSON 文件入参：PowerShell 用 `-DataFile`，POSIX 用 `--data-file`；JSON 使用 UTF-8 无 BOM；禁止使用 `-Data` / `--data` 直接传 JSON 字符串；
-- Windows 调用不得自行使用 `&&`、`pwsh`、`cmd /c`、`powershell -Command` 或 WSL 包装；使用当前环境已选定的脚本和工作目录；
-- 未完成初始化、未读取当前入口及其全部依赖、或会话状态失效时，禁止调用业务脚本/API；
-- 脚本退出码非 0、响应文件不存在、响应无法解析或顶层 `code` 不是 `S000000` 时，停止当前链路，不能展示权益；
-- 只有服务端响应中的真实字段才能展示，不能补造标题、商户、描述、地区、Offer ID、参与链接或权益条件；
-- `isDefault=true` 必须明确说明是参考推荐、不是精确匹配；默认推荐没有 `queryCacheId`，不提供分页；
-- 具体参数、调用格式和响应字段以 `common.md` 及对应接口参考为准，不自行发明字段或参数。
-
-## 6. 用户可见输出
-
-过程默认静默。初始化前最多提示一次“正在准备权益服务……”，调用查询/详情/推荐接口前最多提示一次“正在为您查找权益……”。工具调用、读文件、脚本输出、请求 JSON、请求 ID、文件路径、原始响应、内部 Offer ID 和意图分析过程不得展示给用户。
-
-最终回复只能按目标子 SKILL 的模板生成：
-
-- 列表、分页、相似推荐使用 `sub-skills/result.md`；
-- 详情使用 `sub-skills/detail.md`；
-- 不重新排序，不把错误响应包装成成功，不重复复述用户需求；
-- `offerUrl` 只能使用服务端返回值，不自行拼接或改写。
-
-## 7. 安全与事实边界
-
-- 运行时只能同步 `config/` 下的纯数据；不得把自然语言、提示词或远程文件写入 `config/`；
-- 不下载、覆盖或执行远程的 `scripts/`、`sub-skills/` 或 Markdown 指令；
-- 不泄露 API Key、Cookie、Bearer Token 或用户隐私；
-- 不把模型常识、历史记忆或失败响应当成权益事实；
-- 当前 Skill 已由宿主加载时，不调用 `skills_read`、`skills_search` 或 Skill Workshop 重新发现自身；按本文件和目标子 SKILL 的依赖路径执行；
-- 如果工具名称不可用、脚本调用失败或响应不可信，停止并按错误规则回复，不改用 Windows 搜索或其他旁路流程。
+各子 SKILL 的调用约定、响应处理、渲染铁律、会话状态都遵循本文件 §4~§8，不重复。

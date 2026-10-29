@@ -1,11 +1,12 @@
 # 安装与激活
 
 1. 将仓库根目录作为 Skill 包安装到平台规定的 Skill 目录，不要只复制 `sub-skills/` 或 `scripts/`。
-2. 保留随版本发布的 `scripts/` 和 `sub-skills/`；运行时不会从服务端下载或覆盖它们。
-3. 首次同步时通过 `--base-url`/`-BaseUrl`、`OFFER_SKILL_BASE_URL` 或 `config/client.conf` 中的 `API_BASE_URL` 提供服务端地址。
-4. 运行与宿主环境匹配的 `init`（环境检查 + 配置同步合成一步），只看输出里的 `READY`。同一天已同步过的客户端不会再联网。
-5. **首次安装必须同步成功**：`init` 返回 `READY=NO`（`FIRST_SYNC_FAILED`）时停止，不发业务请求，向用户说明初始化需要联网、请稍后重试；失败不会记成“今天已同步”，下次调用继续重试。已安装的客户端同步失败不阻断，沿用本地字典；本地字典缺失（`DICT_MISSING`）同样停止，不要编造 Offer。
-6. 业务接口调用后，根据脚本输出的 `RESPONSE_FILE` 读取 `config/data/res/` 中的原始响应（`REQUEST_FILE` 仅用于复盘），不要依赖窗口中是否保留了正文。
-7. 完成响应解析、上下文保存和用户回复后，调用 `clean.sh` 或 `clean.ps1` 清理本次请求的临时文件。
+2. 保留随版本发布的 `scripts/` 和 `sub-skills/`；运行时不会从服务端下载或覆盖它们的方法论与代码。
+3. Skill 首次进入时按宿主环境固定脚本套件（POSIX `.sh` / Windows PowerShell `.ps1`），本会话不切换。
+4. **开箱即用，无需会话开始的强制初始化**：`scripts/dict.txt` 与 `scripts/client.conf`（含出厂配置版本）随安装包提供，首次查询可直接进行。
+5. 业务请求用 `call`（场景名 + 入参），URL、客户端ID、版本号等请求头由脚本自动组装；客户端ID为空时 `call` 首次调用本地生成并回写 `scripts/client.conf`。服务端地址取自 `scripts/client.conf` 的 `API_BASE_URL`。
+6. 读取结果：优先读 `call` 标准输出 `RESPONSE_BODY=` 之后的正文；为空或解析失败时回退读 `RESPONSE_FILE`（`scripts/data/<场景>.response`）。固定响应文件覆盖式写入，无需清理。
+7. `EXIT_CODE` 非 0 或顶层 `code` 非 `S000000`（详情 `F080104` 除外）时停止当前链路，不编造权益结果。
+8. **配置同步按需、用户主动触发**：当 `call` 标准输出出现 `HAS_NEW_VERSION=true`、或用户明确要求"同步/更新"时，运行 `sync.sh` / `sync.ps1`（零参数）更新本地字典与版本号。不同步不影响查询，仅部分新权益可能匹配不到。
 
-`config/client.conf` 随 Skill 默认提供，服务端地址和客户端状态首次为空，首次成功同步后由脚本回写。不要在仓库或同步文本中放入 API 密钥、Cookie、Bearer Token 或个人信息。
+`scripts/client.conf` 随 Skill 默认提供，是脚本私有状态文件。不要在仓库或同步文本中放入 API 密钥、Cookie、Bearer Token 或个人信息。

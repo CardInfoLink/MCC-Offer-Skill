@@ -292,7 +292,7 @@ Content-Type: application/json
 
 ## 标签参考
 
-常见意图标签（来自 `config/tags.txt`）：
+常见意图标签（来自 `scripts/dict.txt 的「# 标签」区`）：
 
 | 标签 | 含义 |
 |------|------|
@@ -309,14 +309,14 @@ Content-Type: application/json
 
 ## 地区值参考
 
-地区过滤值直接使用 `config/regions.txt` 中的中文地区名称，不使用地区代码。
+地区过滤值直接使用 `scripts/dict.txt 的「# 地区」区` 中的中文地区名称，不使用地区代码。
 
 | 地区值 | 说明 |
 |------|------|
 | `香港` | 当前配置示例 |
 | `台湾` | 当前配置示例 |
 | `新加坡` | 当前配置示例 |
-| 更多 | 见 `config/regions.txt` |
+| 更多 | 见 `scripts/dict.txt 的「# 地区」区` |
 
 ---
 
@@ -328,4 +328,4 @@ Content-Type: application/json
 | `ABC` | 中国农业银行 |
 | `CCB` | 中国建设银行 |
 | `BOC` | 中国银行 |
-| 更多 | 见 `config/banks.txt` |
+| 更多 | 见 `scripts/dict.txt 的「# 银行」区` |

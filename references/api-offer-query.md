@@ -1,4 +1,4 @@
-﻿# Offer 查询接口
+# Offer 查询接口
 
 根据本地解析出的主题（意图标签或查询词）和事实条件，返回排好序的权益列表，每页 5 条。服务端负责匹配、排序和过滤，不做自然语言理解、银行别名转换或标签纠错。
 
@@ -8,7 +8,7 @@
 - **Content-Type**: `application/json`
 - **路径键**: `API_QUERY_PATH`（默认 `/api/offer/query`）
 - **完整 URL**: `${API_BASE_URL}${API_QUERY_PATH}`
-- **请求 ID 前缀**: `query`
+- **脚本调用**: `call query --data '<单行紧凑JSON>'`（约定见 `SKILL.md` §4）
 
 ## 请求字段
 
@@ -16,11 +16,11 @@
 |---|---|---|---|
 | `searchInfo` | string | 否 | 查询词：精简的品牌、商户或优惠核心词，最长 20 字符。有值时服务端忽略 `intentTags`。不需要时不传 |
 | `intentTags` | array | 否 | 受控标签数组；无主题时传空数组 `[]` |
-| `intentTags[].tagName` | string | 是 | 标签名，**必须来自** `config/tags.txt`（如 `dining`、`shopping`） |
+| `intentTags[].tagName` | string | 是 | 标签名，**必须来自** `scripts/dict.txt 的「# 标签」区`（如 `dining`、`shopping`） |
 | `intentTags[].matchScore` | integer | 是 | 1-100，表示用户意图强度，**不是** Offer 排序得分 |
 | `filters` | object / null | 否 | 事实条件对象；无条件时传 `null` |
-| `filters.banks` | string[] | 否 | 银行代码数组，**必须来自** `config/banks.txt`（如 `["ICBC", "ABC"]`） |
-| `filters.regions` | string[] | 否 | 地区名称数组，值应来自 `config/regions.txt`（如 `["香港", "台湾"]`） |
+| `filters.banks` | string[] | 否 | 银行代码数组，**必须来自** `scripts/dict.txt 的「# 银行」区`（如 `["ICBC", "ABC"]`） |
+| `filters.regions` | string[] | 否 | 地区名称数组，值应来自 `scripts/dict.txt 的「# 地区」区`（如 `["香港", "台湾"]`） |
 | `filters.timeRange` | object | 否 | 时间范围过滤 |
 | `filters.timeRange.start` | string | 否 | 开始日期（`yyyy-MM-dd` 格式）；格式不对或起止颠倒时服务端忽略整段 |
 | `filters.timeRange.end` | string | 否 | 结束日期（`yyyy-MM-dd` 格式） |

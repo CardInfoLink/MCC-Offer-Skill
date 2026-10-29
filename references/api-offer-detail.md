@@ -7,7 +7,7 @@
 - **Method**: `GET`
 - **路径键**: `API_DETAIL_PATH`（默认 `/api/offer/detail`）
 - **完整 URL**: `${API_BASE_URL}${API_DETAIL_PATH}/{offerId}`
-- **请求 ID 前缀**: `detail`
+- **脚本调用**: `call detail --offer-id <offerId>`（约定见 `SKILL.md` §4）
 - **安全约束**: URL 只能由配置中的基础地址和**已确认的** `offerId` 拼成，**不接受用户提供的任意目标 URL**
 
 ## 请求
@@ -32,7 +32,7 @@ GET {BASE_URL}/api/offer/detail/507f1f77bcf86cd799439011
 | `data.merchantName` | string | 商户名称 |
 | `data.benefitType` | string | 权益类型（如 `cashback`、`discount`） |
 | `data.banks[]` | string[] | 适用银行列表 |
-| `data.regions[]` | string[] | 适用地区列表，值来自 `config/regions.txt` |
+| `data.regions[]` | string[] | 适用地区列表，值来自 `scripts/dict.txt 的「# 地区」区` |
 | `data.startTime` | string | 生效时间（ISO 8601） |
 | `data.endTime` | string | 失效时间（ISO 8601） |
 | `data.eligibilityRequirement` | string | 资格要求描述 |

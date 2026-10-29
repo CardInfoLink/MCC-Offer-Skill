@@ -43,7 +43,6 @@ extract_frontmatter() {
 
 # Verify SKILL.md structure
 [ -f "${SOURCE_ROOT}/SKILL.md" ] || fail "MISSING_SKILL.md"
-[ -f "${SOURCE_ROOT}/platforms/workbuddy/manifest.yaml" ] || fail "MISSING_workbuddy_manifest"
 [ -f "${SOURCE_ROOT}/.claude-plugin/plugin.json" ] || fail "MISSING_plugin.json"
 
 # Extract metadata from SKILL.md
@@ -71,13 +70,12 @@ cp -r \
   "${SOURCE_ROOT}/SKILL.md" \
   "${SOURCE_ROOT}/scripts" \
   "${SOURCE_ROOT}/sub-skills" \
-  "${SOURCE_ROOT}/config" \
-  "${SOURCE_ROOT}/platforms/workbuddy/manifest.yaml" \
+  "${SOURCE_ROOT}/references" \
   "${WORKBUDDY_DIR}/"
 
 # Apply testing mode: replace production URL with testing URL
 if [ "$TESTING" = true ]; then
-  CLIENT_CONF="${WORKBUDDY_DIR}/config/client.conf"
+  CLIENT_CONF="${WORKBUDDY_DIR}/scripts/client.conf"
   if [ -f "$CLIENT_CONF" ]; then
     sed -i 's|API_BASE_URL=https://offercent\.azpromotion\.com|API_BASE_URL=https://offercent.ipay.so|g' "$CLIENT_CONF"
   fi
@@ -118,8 +116,7 @@ cp -r \
   "${WORKBUDDY_DIR}/SKILL.md" \
   "${WORKBUDDY_DIR}/scripts" \
   "${WORKBUDDY_DIR}/sub-skills" \
-  "${WORKBUDDY_DIR}/config" \
-  "${WORKBUDDY_DIR}/skills/mcc-offer-skill}/"
+  "${WORKBUDDY_DIR}/skills/mcc-offer-skill/"
 
 # Create/update plugin.json
 cat > "${WORKBUDDY_DIR}/.claude-plugin/plugin.json" 2>/dev/null || mkdir -p "${WORKBUDDY_DIR}/.claude-plugin" && cat > "${WORKBUDDY_DIR}/.claude-plugin/plugin.json" << EOF
