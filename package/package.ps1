@@ -4,11 +4,13 @@ $ErrorActionPreference = 'Stop'
 $SourceRoot = Split-Path -Parent $PSScriptRoot
 $PackageDir = Join-Path $SourceRoot 'dist'
 
-# 清空 dist 避免残留
-if (Test-Path -LiteralPath $PackageDir) {
-    Remove-Item -LiteralPath $PackageDir -Recurse -Force
+# 创建 dist（如果不存在）；如果存在则清理内部文件但保留目录
+if (-not (Test-Path -LiteralPath $PackageDir)) {
+    $null = New-Item -ItemType Directory -Path $PackageDir -Force
+} else {
+    # 只删除 zip 文件，保留目录结构
+    Get-ChildItem -LiteralPath $PackageDir -Force -Filter "*.zip" | Remove-Item -Force -ErrorAction SilentlyContinue
 }
-$null = New-Item -ItemType Directory -Path $PackageDir -Force
 
 function Fail([string]$Reason) { throw "ERROR=$Reason" }
 
@@ -216,19 +218,17 @@ WriteUtf8File (Join-Path $cursorPluginDir 'marketplace.json') $cursorMarketplace
 foreach ($platform in @('workbuddy', 'doubaowork')) {
     $DirName = "mcc-offer-skill-$platform"
     $TargetDir = Join-Path $PackageDir $DirName
+    
+    # 清空旧目录（完全删除并重建）
+    if (Test-Path -LiteralPath $TargetDir) {
+        Remove-Item -LiteralPath $TargetDir -Recurse -Force
+    }
     $null = New-Item -ItemType Directory -Path $TargetDir -Force
 
-    # 复制源目录的所有子目录（config 已并入 scripts，不再单列）
-    foreach ($dir in @('scripts', 'sub-skills', 'references')) {
-        $src = Join-Path $SourceRoot $dir
-        $dst = Join-Path $TargetDir $dir
-        if (Test-Path -LiteralPath $src -PathType Container) {
-            $null = New-Item -ItemType Directory -Path $dst -Force
-            Get-ChildItem -LiteralPath $src -Force | ForEach-Object {
-                Copy-Item -LiteralPath $_.FullName -Destination $dst -Recurse -Force
-            }
-        }
-    }
+    # 复制生产文件：scripts、references、SKILL.md
+    Copy-Item -LiteralPath (Join-Path $SourceRoot 'scripts') -Destination (Join-Path $TargetDir 'scripts') -Recurse -Force
+    Copy-Item -LiteralPath (Join-Path $SourceRoot 'references') -Destination (Join-Path $TargetDir 'references') -Recurse -Force
+    Copy-Item -LiteralPath (Join-Path $SourceRoot 'SKILL.md') -Destination (Join-Path $TargetDir 'SKILL.md') -Force
 
     # ===== 出厂化 client.conf（联调会改写源目录里的这个文件，不能带进安装包）=====
     $confDst = Join-Path $TargetDir 'scripts\client.conf'
@@ -243,11 +243,11 @@ foreach ($platform in @('workbuddy', 'doubaowork')) {
         $confText = [regex]::Replace($confText, '(?m)^LOCAL_CLIENT_ID=.*$', 'LOCAL_CLIENT_ID=')
         WriteUtf8File $confDst $confText
     }
-    # 运行时响应文件、同步临时文件不进包（只留 data 目录占位）
+    # 清理 data 目录中的运行时文件（仅保留 .gitkeep 和 readme.md）
     $dataDst = Join-Path $TargetDir 'scripts\data'
     if (Test-Path -LiteralPath $dataDst) {
         Get-ChildItem -LiteralPath $dataDst -Force -Recurse -File |
-            Where-Object { $_.Name -ne '.gitkeep' } |
+            Where-Object { $_.Name -ne '.gitkeep' -and $_.Name -ne 'readme.md' } |
             Remove-Item -Force
     }
 
@@ -297,10 +297,10 @@ author: $Author
     $ZipFileName = "mcc-offer-skill-$platform.zip"
     $ZipPath = Join-Path $PackageDir $ZipFileName
 
+    # 从 TargetDir 直接压缩（用相对路径避免嵌套）
     Push-Location $TargetDir
     try {
-        $items = Get-ChildItem -LiteralPath $TargetDir -Force
-        Compress-Archive -Path $items -DestinationPath $ZipPath -Force
+        Compress-Archive -Path "scripts", "references", "SKILL.md" -DestinationPath $ZipPath -Force
     } finally {
         Pop-Location
     }
