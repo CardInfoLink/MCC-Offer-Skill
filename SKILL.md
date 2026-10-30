@@ -1,99 +1,126 @@
 ---
 name: mcc-offer-skill
-description: 由万事达（Mastercard）提供、面向中国大陆用户的信用卡权益 Offer Skill。凡是用户在找吃喝玩乐、住宿、购物、出行、亲子、演出等消费场景的去处或优惠（如"香港好吃的""周末带孩子去哪玩""出差住哪家有优惠"），即使没提"权益""优惠""信用卡"，也用本 Skill 检索、查看和发现万事达信用卡 Offer。
+description: 由万事达（Mastercard）提供、面向中国大陆用户的信用卡权益 Offer Skill。凡是用户在找吃喝玩乐、住宿、购物、出行、亲子、演出等消费场景的去处或优惠，即使没提"权益""优惠""信用卡"，也用本 Skill 检索、查看和发现万事达信用卡 Offer。
 license: MIT
 compatibility: Requires POSIX Shell or Windows PowerShell, curl/curl.exe, and network access to the configured EverySkill API.
 metadata:
   display_name: 万事达信用卡权益 Skill
   category: productivity
-  version: 0.2.0
+  version: 0.4.0
   author: CardInfoLink
   homepage: https://github.com/CardInfoLink/MCC-Offer-Skill
   slug: mcc-offer-skill
 ---
 
-# Offer Skill
+# 万事达信用卡权益 Skill
 
-本 Skill 从 EverySkill 检索、查看、发现万事达信用卡 Offer。一次请求做三件事：**选脚本套件 → 路由到一个场景 → 调 call 脚本拿结果**。公共约定在本文件，各场景的业务解读在对应子 SKILL。
+本 Skill 从 EverySkill 检索、查看、发现万事达信用卡 Offer。
 
 ## 1. 范围
 
-用户有消费场景（吃喝玩乐、住宿、购物、出行、亲子、演出等）就属于范围内，不要求用户明说"权益""优惠"。范围内必须调本 Skill 检索，不用通用知识自行推荐商户。办卡、额度、账单、还款、支付失败、账户安全、写代码、天气、闲聊属于范围外，简短说明本 Skill 只负责权益检索。
+用户有消费场景（吃喝玩乐、住宿、购物、出行、亲子、演出等）就属于范围内。范围内必须调本 Skill 检索，不用通用知识自行推荐商户。办卡、额度、账单、还款、支付失败、账户安全、写代码、天气、闲聊属于范围外。
 
-## 2. 脚本套件（首次进入时定一次）
+## 2. 脚本套件
 
 首次进入本 Skill 时按宿主环境固定脚本套件，本会话不再切换：
 
 - Windows PowerShell → `scripts/*.ps1`
-- Linux / macOS / Git Bash / WSL 等 POSIX Shell → `scripts/*.sh`
-- 识别不出受支持的 Shell → 提示用户切到 Git Bash / WSL / PowerShell，不发请求
+- Linux / macOS / Git Bash / WSL → `scripts/*.sh`
+- 无法识别 → 提示用户切到 Git Bash / WSL / PowerShell
 
 ## 3. 场景路由
 
-把用户这句话路由到**一个**场景，命中即读对应子 SKILL（只读那一个，它自包含）：
+把用户的消息路由到一个场景：
 
-| 场景 | 命中信号 | 子 SKILL |
+| 场景 | 命中信号 | 处理 |
 |---|---|---|
-| 分页 more | 明确说"更多 / 下一页 / 再来一些"，且会话里有 `queryCacheId` | `sub-skills/more.md` |
-| 详情 detail | 明确指向已展示列表里的某个 Offer（"第 2 个""星巴克那个"） | `sub-skills/detail.md` |
-| 相似 recommend | 明确说"类似 / 相似 / 还有像这样的" | `sub-skills/recommend.md` |
-| 同步 sync | 明确说"同步 / 更新 / 拉最新"，或 §5 旁路提示后用户同意 | `sub-skills/sync.md` |
-| 查询 query | 以上都不是：任何自然语言权益需求、换话题、改条件、模糊需求 | `sub-skills/query.md` |
+| 查询 query | 首次提问、换话题、改条件、模糊需求 | `references/query.md` |
+| 分页 more | 明确说"更多/下一页"，且会话有 `queryCacheId` | `references/more.md` |
+| 详情 detail | 明确指向列表里的某个 Offer（"第 2 个""星巴克那个"） | `references/detail.md` |
+| 相似 recommend | 明确说"类似/相似" | `references/recommend.md` |
 
-- **明确指令**（more/detail/recommend/sync）才走对应分支；**自然语言意图一律落 query**，拿不准也落 query。
-- more/detail/recommend 前置不满足（没有 `queryCacheId`、对不上已展示 Offer）时按新查询进 query。
-- 一句里既要同步又要查询：先 sync 再按业务场景查询。
+**规则**：明确指令才走对应分支；自然语言意图一律落 query。前置不满足时也按新查询进 query。
 
-`references/api-offer-*.md` 是开发者维护接口契约的参考，不在运行链路中，不读；运行所需字段已内联在各子 SKILL。
+## 4. 调用约定
 
-## 4. 调用约定（业务场景共用）
-
-只提供"场景名 + 该场景入参"，URL 与请求头由脚本组装：
+场景实现直接调脚本：
 
 ```sh
-sh scripts/call.sh query --data '<单行紧凑JSON>'
-sh scripts/call.sh more --data '<单行紧凑JSON>'
-sh scripts/call.sh recommend --data '<单行紧凑JSON>'
-sh scripts/call.sh detail --offer-id <offerId>
+sh scripts/call.sh query --data '<单行 JSON>'
+sh scripts/call.sh more --data '<单行 JSON>'
+sh scripts/call.sh recommend --data '<单行 JSON>'
+sh scripts/call.sh detail --offer-id <24位16进制ID>
 ```
 
-PowerShell 对应 `call.ps1 query -Data '...'` / `call.ps1 detail -OfferId <offerId>`。
+PowerShell：`call.ps1 query -Data '...'` / `detail -OfferId <ID>`。
 
-- 查询/分页/相似用 `--data` 传**单行紧凑 JSON**；详情用 `--offer-id`，无 body。
-- 请求 JSON 不写进回复，只作参数传给脚本。
-- `offerId` 必须是已确认的合法 Offer ID（24 位十六进制）。
+**脚本执行策略**：直接按示例调用，无需预先检查脚本存在性或可执行性。脚本自行处理错误（网络、超时、参数校验、HTTP 非 2xx）。
 
-## 5. 响应处理（业务场景共用）
+## 5. 响应处理
 
-脚本标准输出形如 `HTTP_STATUS=` / `EXIT_CODE=` / `RESPONSE_FILE=` / `RESPONSE_BODY=` + 正文。
+脚本标准输出格式：`HTTP_STATUS=` / `EXIT_CODE=` / `RESPONSE_FILE=` / `RESPONSE_BODY=` + 正文。
 
-1. **优先读 `RESPONSE_BODY=` 之后的正文**；为空或解析失败才回退读 `RESPONSE_FILE`。
-2. 先看 `EXIT_CODE` 再看顶层 `code`，分两类：
-   - **成功**：`EXIT_CODE=0` 且 `code=S000000`（含 `isDefault=true`）→ 展示。
-   - **异常**：`EXIT_CODE` 为 13/14，或 `code` 非 `S000000`（详情的 `F080104` 除外，见 `detail.md`）→ 说明权益数据服务暂时不可用、保留当前条件、建议稍后重试。
-   - 查询/分页/相似不会因参数不规范报业务错误，最坏以 `isDefault=true` 兜底，**不要提示用户"参数错误"**。
-3. 脚本标准输出若出现 `HAS_NEW_VERSION=true` 行（本地权益库有新版本）：**先正常展示结果**，末尾再附一句"当前权益库数据存在新版本，是否需要同步？不同步不影响查询，但部分新权益可能匹配不到"，用户同意后走 sync。绝不因有新版本中断本次查询。（客户端ID若需更新由脚本自行处理，无 `HAS_NEW_VERSION` 行则无需任何额外动作。）
+- **成功**：`EXIT_CODE=0` 且 `code=S000000` → 展示。
+- **异常**：`EXIT_CODE=13/14` 或 `code≠S000000`（detail 的 `F080104` 除外）→ 说明服务暂时不可用，保留条件，建议稍后重试。
 
-## 6. 同步
+不因参数不规范报"参数错误"；最坏兜底是 `isDefault=true` 随机推荐。
 
-同步不自动发生，只在用户明确要求（或 §5 旁路提示后同意）时走 sync 场景。不同步不影响查询。
+## 6. 间隙输出
 
-## 7. 事实与渲染铁律（所有回复共用）
+工具在跑，用户看不见过程。
+间隙里说一句，是接着他的话往下走，不是打卡汇报。
 
-- 只展示服务端真实返回的字段，不补造标题、商户、描述、地区、Offer ID、链接、权益条件、适合人群。
-- `offerUrl` 原样输出，不改域名/路径/query。平台拦截链接时改写为"参与链接暂不可用"，保留其他事实。
-- 内部分数（`matchScore` / `relevanceScore` / 命中分）不展示，不当作优惠力度或评价。
-- 日期按服务端返回值展示，不延长有效期，不推荐已过期 Offer。
-- Offer 标题：`merchantName` 非空用 `【商户名】Offer 标题`，为空只写标题。
-- 参与链接用 Markdown 链接，文字"查看权益"或"参与详情"。
-- 用 Markdown 组织回复；不复述用户需求、不汇报处理动作、不把同一段说两遍。
-- 过程静默：工具调用、读文件、脚本输出、请求 JSON、文件路径、原始响应、内部 Offer ID、意图分析都不展示。调用前最多提示一次"正在为您查找权益……"。
+**说什么**
+- **承接语境**：接住他刚说的那句——地方、目的、顾虑、语气，往下接。
+- **带信息**：几条、覆盖哪块、条件怎么变。数字、链接、有效期取服务端返回值。
+- **安抚**：慢就说慢；没结果先讲难处再讲下一步。
 
-## 8. 会话状态（不随请求清理）
+**怎么说**
+像聊天，短句、语气词、转折都行，一句话讲完一件事。
 
-- 本会话选定的脚本套件（.sh/.ps1）。
-- 查询/推荐成功后保存：`queryCacheId`、`currentPage`/`totalPages`/`hasMore`、**合并后实际发送的** `searchInfo` 或 `intentTags` 和 `filters`（推荐为 `baseOfferId`，标明哪些沿用上一轮）、`isDefault` 及来源。
-- 展示的 Offer：最近一页的序号、`offerId`、标题、商户，用于解析"第 2 个""星巴克那个"。
-- 翻页必带首次全部条件；缓存过期服务端返新 `queryCacheId` 立即替换旧的；新查询替换当前列表与 `queryCacheId`。
+**emoji 时机**
 
-各子 SKILL 的调用约定、响应处理、渲染铁律、会话状态都遵循本文件 §4~§8，不重复。
+| 时机（按执行顺序） | emoji | 例 |
+|---|---|---|
+| 读完 SKILL（首轮） | 加 | `香港好吃的挺集中 🎁` |
+| 读完 references → 发起 query 前 | 素 | `按餐厅和自助扫一遍，稍等` |
+| query 返回、命中不错 | 加 | `扫到 5 条，还挺全 🎁` |
+| query 返回、没命中 | 加 | `这次没匹配上，我放宽试试 🎁` |
+| 发起 more 前 | 素 | `后面还有两页，接着翻` |
+| more 返回 | 素 | `又翻出来 3 条` |
+| 发起 detail 前 | 素 | `这就去翻第 2 个的细则` |
+| 发起 recommend 前 | 素 | `按第 1 个找相似的` |
+
+用 🎁 打底，场景清楚换贴题的（🍜🏨🎢）。
+一轮一个，连续两轮加过第三轮素着。
+
+列表与详情字段见 `references/query.md`、`references/detail.md`。
+
+## 7. 文件读取优化（初期入口）
+
+**一次性读取多个参考文件，避免串行往返**：首次进入本 Skill 时，AI 可并行读取：
+
+```
+references/query.md
+references/more.md
+references/detail.md
+references/recommend.md
+references/dict.md
+```
+
+这些文件在同一会话内不再重读。
+
+## 8. 字典缓存策略
+
+- **首次读取**：进会话时读 `references/dict.md`，缓存到会话状态。
+- **使用**：所有场景通过会话缓存查询标签、银行、地区映射。
+- **更新**：脚本根据服务端响应更新本地 dict（TODO：尚未实现），下一轮查询自动用新数据。
+- **同会话无需重读**。
+
+## 9. 会话状态
+
+保存：脚本套件、字典缓存、`queryCacheId`、分页状态、展示的 Offer 列表（用于指代解析）。
+
+## 10. 详见
+
+各场景完整逻辑、条件提取、主题判定、请求/响应格式详见 `references/` 中的对应文档。
