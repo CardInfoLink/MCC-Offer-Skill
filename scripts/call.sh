@@ -130,7 +130,10 @@ mkdir -p "$DATA_DIR" 2>/dev/null || { printf '%s\n' 'DATA_DIR_CREATE_FAILED' >&2
 TMP_ROOT=${TMPDIR:-/tmp}
 TMP_RESP="$TMP_ROOT/offer-skill-$SCENE.$$"
 TMP_HEAD="$TMP_ROOT/offer-skill-$SCENE.$$.h"
-trap 'rm -f "$TMP_RESP" "$TMP_HEAD"' EXIT HUP INT TERM
+TMP_REQ="$TMP_ROOT/offer-skill-$SCENE.$$.q"
+trap 'rm -f "$TMP_RESP" "$TMP_HEAD" "$TMP_REQ"' EXIT HUP INT TERM
+# 请求体经文件传给 curl：命令行参数在部分系统（如 Windows 下的 Git Bash）会按本地代码页转码，导致中文被破坏
+[ "$SCENE" = detail ] || printf '%s' "$DATA" > "$TMP_REQ"
 
 attempt=1
 http_status=000
@@ -151,7 +154,7 @@ while [ "$attempt" -le "$RETRIES" ]; do
             -H "X-Skill-Client-Id:$CLIENT_ID" \
             -H "X-Skill-Config-Version:$CONFIG_VERSION" \
             --connect-timeout 5 --max-time "$TIMEOUT" \
-            --data-binary "$DATA" \
+            --data-binary "@$TMP_REQ" \
             -D "$TMP_HEAD" -o "$TMP_RESP" -w '%{http_code}' "$URL" 2>/dev/null)
     fi
     curl_exit=$?

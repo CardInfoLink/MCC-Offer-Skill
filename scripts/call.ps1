@@ -103,10 +103,15 @@ New-Item -ItemType Directory -Path $dataDir -Force | Out-Null
 $tmpBase = Join-Path ([System.IO.Path]::GetTempPath()) ('offer-skill-' + $Scene + '-' + [guid]::NewGuid().ToString('N'))
 $tmpResp = $tmpBase + '.body'
 $tmpHead = $tmpBase + '.head'
+$tmpReq = $tmpBase + '.req'
 
 $httpStatus = '000'
 $curlExit = 1
 try {
+    # 请求体经无 BOM 的 UTF-8 临时文件交给 curl：命令行参数会按本地代码页转码，中文会被破坏
+    if ($Scene -ne 'detail') {
+        [System.IO.File]::WriteAllText($tmpReq, $Data, (New-Object System.Text.UTF8Encoding($false)))
+    }
     $attempt = 1
     while ($attempt -le $Retries) {
         if (Test-Path -LiteralPath $tmpResp) { Remove-Item -LiteralPath $tmpResp -Force }
@@ -117,7 +122,7 @@ try {
             '-H', "X-Skill-Config-Version:$configVersion",
             '--connect-timeout', '5', '--max-time', [string]$Timeout
         )
-        if ($Scene -ne 'detail') { $curlArgs += @('--data-binary', $Data) }
+        if ($Scene -ne 'detail') { $curlArgs += @('--data-binary', "@$tmpReq") }
         $curlArgs += @('-D', $tmpHead, '-o', $tmpResp, '-w', '%{http_code}', $url)
         $statusOutput = (& curl.exe @curlArgs 2>$null | Out-String).Trim()
         $curlExit = $LASTEXITCODE
@@ -165,4 +170,5 @@ try {
 } finally {
     if (Test-Path -LiteralPath $tmpResp) { Remove-Item -LiteralPath $tmpResp -Force -ErrorAction SilentlyContinue }
     if (Test-Path -LiteralPath $tmpHead) { Remove-Item -LiteralPath $tmpHead -Force -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $tmpReq) { Remove-Item -LiteralPath $tmpReq -Force -ErrorAction SilentlyContinue }
 }

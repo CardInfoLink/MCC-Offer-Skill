@@ -6,8 +6,7 @@
 
 ## 基础信息
 
-- **Base URL** (生产)：`https://offercent.azpromotion.com`
-- **Base URL** (测试)：`https://offercent.ipay.so`
+- **Base URL**：`https://offercent.ipay.so`（安装包 `scripts/client.conf` 的出厂默认值）
 - **Content-Type**：`application/json`
 
 ---

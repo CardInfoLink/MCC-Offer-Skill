@@ -230,6 +230,27 @@ foreach ($platform in @('workbuddy', 'doubaowork')) {
         }
     }
 
+    # ===== 出厂化 client.conf（联调会改写源目录里的这个文件，不能带进安装包）=====
+    $confDst = Join-Path $TargetDir 'scripts\client.conf'
+    if (Test-Path -LiteralPath $confDst) {
+        $confText = [System.IO.File]::ReadAllText($confDst)
+        $confUrl = [regex]::Match($confText, '(?m)^API_BASE_URL=(.*)$').Groups[1].Value.Trim()
+        # 指向本机的地址说明源目录还处于联调状态，直接中止，避免把联调配置打进包
+        if ($confUrl -match '^(https?://)?(127\.0\.0\.1|localhost|0\.0\.0\.0)([:/]|$)') {
+            Fail "CLIENT_CONF_IS_LOCAL($confUrl)_RESTORE_scripts/client.conf_BEFORE_PACKAGING"
+        }
+        # 客户端ID由用户首次调用时本地生成，安装包里必须为空
+        $confText = [regex]::Replace($confText, '(?m)^LOCAL_CLIENT_ID=.*$', 'LOCAL_CLIENT_ID=')
+        WriteUtf8File $confDst $confText
+    }
+    # 运行时响应文件、同步临时文件不进包（只留 data 目录占位）
+    $dataDst = Join-Path $TargetDir 'scripts\data'
+    if (Test-Path -LiteralPath $dataDst) {
+        Get-ChildItem -LiteralPath $dataDst -Force -Recurse -File |
+            Where-Object { $_.Name -ne '.gitkeep' } |
+            Remove-Item -Force
+    }
+
     # ===== SKILL.md 处理 =====
     if ($platform -eq 'workbuddy') {
         # WorkBuddy：做 frontmatter 映射
