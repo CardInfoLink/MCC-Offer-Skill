@@ -1,330 +1,116 @@
 # MCC-Offer-Skill API 技术示例
 
-本文档提供 MCC-Offer-Skill API 调用的技术参考示例，展示请求/响应的结构和数据格式。
-
-**注意**：所有示例中的商户名称、优惠金额、有效期等为模拟数据，仅用于展示 API 契约。真实数据由服务端返回。
+开发者参考，不在运行链路中（AI 运行时不读本文件）。示例中的商户名称、链接等为模拟数据，真实内容由服务端返回。
 
 ## 基础信息
 
 - **Base URL**：`https://offercent.ipay.so`（安装包 `scripts/client.conf` 的出厂默认值）
 - **Content-Type**：`application/json`
+- **请求头**（`call` 自动附加）：`X-Skill-Client-Id`（客户端ID）、`X-Skill-Config-Version`（本地配置版本）
+
+## 响应协议
+
+所有业务接口返回五段文本，分隔符 `=.=`，后两段允许换行：
+
+```text
+状态码=.=版本号或N=.=ClientID或N=.=字典Markdown或N=.=业务Markdown
+```
+
+版本号和请求头里的本地版本不一致（含本地为空）时，第 2 段为服务端当前版本、第 4 段为完整字典；一致时两段都是 `N`。第 3 段只有服务端颁发了新 ClientID 时才不是 `N`。
+
+响应头 `X-Skill-Query-Cache-Id`（结果还能翻页时有）：`call` 在输出末尾追加 `QueryCacheId:xxx`。
 
 ---
 
-## 示例 1：查询接口 - 使用意图标签
-
-**请求**
+## 示例 1：查询（意图标签）
 
 ```
 POST {BASE_URL}/api/offer/query
-Content-Type: application/json
 ```
 
 ```json
-{
-  "searchInfo": "",
-  "intentTags": [
-    {
-      "tagName": "dining",
-      "matchScore": 85
-    }
-  ],
-  "filters": {
-    "regions": ["香港"]
-  }
-}
+{"intentTags":[{"tagName":"温泉度假","matchScore":85}],"filters":{"regions":["香港"]}}
 ```
 
-**响应**
+响应（本地版本已是最新）：
+
+```text
+S000000=.=N=.=N=.=N=.=我为您找到很多适合您的 Offer，先给您推荐可能最符合您喜好的部分：
+
+### 【香港山泉度假酒店】香港温泉酒店万事达专享礼遇
+<!-- id:507f1f77bcf86cd799439012 -->
+- **简介**：使用万事达信用卡预订香港温泉酒店，可享住宿折扣及亲子温泉体验。
+- **参与方式**：[查看权益](https://offercent.ipay.so/offer/go/507f1f77bcf86cd799439012?client=507f1f77bcf86cd799439011)
+
+还有更多相关的 Offer，想要再看看吗？
+```
+
+`call` 的输出（响应头带 `X-Skill-Query-Cache-Id: cache_507f1f77bcf86cd799439013`）：
+
+```text
+我为您找到很多适合您的 Offer，先给您推荐可能最符合您喜好的部分：
+
+### 【香港山泉度假酒店】香港温泉酒店万事达专享礼遇
+<!-- id:507f1f77bcf86cd799439012 -->
+- **简介**：使用万事达信用卡预订香港温泉酒店，可享住宿折扣及亲子温泉体验。
+- **参与方式**：[查看权益](https://offercent.ipay.so/offer/go/507f1f77bcf86cd799439012?client=507f1f77bcf86cd799439011)
+
+还有更多相关的 Offer，想要再看看吗？
+
+QueryCacheId:cache_507f1f77bcf86cd799439013
+```
+
+## 示例 2：查询（查询词）
 
 ```json
-{
-  "code": "S000000",
-  "msg": "Success",
-  "data": {
-    "offers": [
-      {
-        "offerId": "507f1f77bcf86cd799439011",
-        "title": "权益名称示例 1",
-        "description": "权益描述",
-        "merchantName": "商户名称",
-        "offerUrl": "https://offer.example.com/offer-507f1f77bcf86cd799439011"
-      },
-      {
-        "offerId": "507f1f77bcf86cd799439012",
-        "title": "权益名称示例 2",
-        "description": "权益描述",
-        "merchantName": "商户名称",
-        "offerUrl": "https://offer.example.com/offer-507f1f77bcf86cd799439012"
-      }
-    ],
-    "totalCount": 47,
-    "queryCacheId": "cache_dining_20261016",
-    "currentPage": 1,
-    "totalPages": 10,
-    "hasMore": true,
-    "isDefault": false
-  }
-}
+{"searchInfo":"星巴克","filters":null}
 ```
 
----
+## 示例 3：首次调用，带回新版本和字典
 
-## 示例 2：查询接口 - 使用查询词
+本地版本落后时（第 2 段为新版本，第 4 段为完整字典）：
 
-**请求**
-
-```json
-{
-  "searchInfo": "品牌或商户关键词",
-  "intentTags": [],
-  "filters": {
-    "regions": ["香港"]
-  }
-}
+```text
+S000000=.=plan-261102=.=N=.=# 标签
+旅游出行：出行、旅行、度假相关的泛类权益
+# 银行
+ABC：中国农业银行、农行=.=### 【星巴克】买一送一
+<!-- id:507f1f77bcf86cd799439014 -->
+- **参与方式**：[查看权益](https://offercent.ipay.so/offer/go/507f1f77bcf86cd799439014)
 ```
 
-**响应**
+`call` 把第 4 段整体写入 `references/dict.md`、再把 `plan-261102` 写入 `LOCAL_CONFIG_VERSION`，输出只有第 5 段。
 
-```json
-{
-  "code": "S000000",
-  "msg": "Success",
-  "data": {
-    "offers": [
-      {
-        "offerId": "507f1f77bcf86cd799439011",
-        "title": "权益名称示例",
-        "description": "权益描述",
-        "merchantName": "商户名称",
-        "offerUrl": "https://offer.example.com/offer-507f1f77bcf86cd799439011"
-      }
-    ],
-    "totalCount": 1,
-    "queryCacheId": "cache_search_20261016",
-    "currentPage": 1,
-    "totalPages": 1,
-    "hasMore": false,
-    "isDefault": false
-  }
-}
-```
-
----
-
-## 示例 3：详情接口
-
-**请求**
-
-```
-GET {BASE_URL}/api/offer/detail/507f1f77bcf86cd799439011
-```
-
-**响应**
-
-```json
-{
-  "code": "S000000",
-  "msg": "Success",
-  "data": {
-    "offerId": "507f1f77bcf86cd799439011",
-    "title": "权益名称",
-    "description": "简短描述",
-    "offerSummary": "权益摘要信息",
-    "merchantName": "商户名称",
-    "benefitType": "discount",
-    "banks": ["Mastercard"],
-    "regions": ["香港"],
-    "startTime": "2026-01-01T00:00:00Z",
-    "endTime": "2026-12-31T23:59:59Z",
-    "eligibilityRequirement": "资格要求说明",
-    "tags": [
-      {
-        "tagName": "dining",
-        "relevanceScore": 92
-      },
-      {
-        "tagName": "cashback",
-        "relevanceScore": 88
-      }
-    ],
-    "offerUrl": "https://offer.example.com/offer-507f1f77bcf86cd799439011"
-  }
-}
-```
-
----
-
-## 示例 4：详情接口 - 错误响应
-
-**请求**
-
-```
-GET {BASE_URL}/api/offer/detail/invalid-offer-id
-```
-
-**响应** (HTTP 200 with error code)
-
-```json
-{
-  "code": "F080104",
-  "msg": "Offer not found",
-  "data": null
-}
-```
-
----
-
-## 示例 5：分页接口 - 获取下一页
-
-**请求**
+## 示例 4：分页
 
 ```
 POST {BASE_URL}/api/offer/more
-Content-Type: application/json
 ```
 
 ```json
-{
-  "queryCacheId": "cache_dining_20261016",
-  "page": 2,
-  "searchInfo": "",
-  "intentTags": [
-    {
-      "tagName": "dining",
-      "matchScore": 85
-    }
-  ],
-  "filters": {
-    "regions": ["香港"]
-  }
-}
+{"queryCacheId":"cache_507f1f77bcf86cd799439013","page":2,"intentTags":[{"tagName":"温泉度假","matchScore":85}],"filters":{"regions":["香港"]},"baseOfferId":""}
 ```
 
-**响应**
-
-返回格式同查询接口，`currentPage` 更新为 2。
-
----
-
-## 示例 6：推荐接口
-
-**请求**
+## 示例 5：相似推荐
 
 ```
 POST {BASE_URL}/api/offer/recommend
-Content-Type: application/json
 ```
 
 ```json
-{
-  "baseOfferId": "507f1f77bcf86cd799439011"
-}
+{"baseOfferId":"507f1f77bcf86cd799439012"}
 ```
 
-**响应**
+## 示例 6：详情
 
-返回格式同查询接口，包含基于基准 Offer 的相似权益列表。
-
----
-
-## 示例 7：查询接口 - 无匹配结果时的默认推荐
-
-**请求**
-
-```json
-{
-  "searchInfo": "",
-  "intentTags": [
-    {
-      "tagName": "nonexistent-tag",
-      "matchScore": 50
-    }
-  ],
-  "filters": {
-    "regions": ["香港"]
-  }
-}
+```
+GET {BASE_URL}/api/offer/detail/507f1f77bcf86cd799439012
 ```
 
-**响应**
+## 示例 7：失败
 
-```json
-{
-  "code": "S000000",
-  "msg": "Success",
-  "data": {
-    "offers": [
-      {
-        "offerId": "507f1f77bcf86cd799439020",
-        "title": "默认推荐权益 1",
-        "description": "权益描述",
-        "merchantName": "商户名称",
-        "offerUrl": "https://offer.example.com/offer-507f1f77bcf86cd799439020"
-      },
-      {
-        "offerId": "507f1f77bcf86cd799439021",
-        "title": "默认推荐权益 2",
-        "description": "权益描述",
-        "merchantName": "商户名称",
-        "offerUrl": "https://offer.example.com/offer-507f1f77bcf86cd799439021"
-      },
-      {
-        "offerId": "507f1f77bcf86cd799439022",
-        "title": "默认推荐权益 3",
-        "description": "权益描述",
-        "merchantName": "商户名称",
-        "offerUrl": "https://offer.example.com/offer-507f1f77bcf86cd799439022"
-      }
-    ],
-    "totalCount": 3,
-    "queryCacheId": "",
-    "currentPage": 1,
-    "totalPages": 1,
-    "hasMore": false,
-    "isDefault": true
-  }
-}
+状态码非 `S000000` 时第 5 段为服务端写好的失败文言，`call` 照常输出并以退出码 `14` 结束：
+
+```text
+F000000=.=N=.=N=.=N=.=未找到该权益。
 ```
-
----
-
-## 标签参考
-
-常见意图标签（来自 `scripts/dict.txt 的「# 标签」区`）：
-
-| 标签 | 含义 |
-|------|------|
-| `cashback` | 返现 |
-| `discount` | 折扣 |
-| `dining` | 餐饮 |
-| `shopping` | 购物 |
-| `travel` | 出行 |
-| `accommodation` | 住宿 |
-| `entertainment` | 娱乐 |
-| `fuel` | 加油 |
-
----
-
-## 地区值参考
-
-地区过滤值直接使用 `scripts/dict.txt 的「# 地区」区` 中的中文地区名称，不使用地区代码。
-
-| 地区值 | 说明 |
-|------|------|
-| `香港` | 当前配置示例 |
-| `台湾` | 当前配置示例 |
-| `新加坡` | 当前配置示例 |
-| 更多 | 见 `scripts/dict.txt 的「# 地区」区` |
-
----
-
-## 银行代码参考
-
-| 代码 | 银行 |
-|------|------|
-| `ICBC` | 中国工商银行 |
-| `ABC` | 中国农业银行 |
-| `CCB` | 中国建设银行 |
-| `BOC` | 中国银行 |
-| 更多 | 见 `scripts/dict.txt 的「# 银行」区` |

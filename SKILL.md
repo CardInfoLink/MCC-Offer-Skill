@@ -35,7 +35,7 @@ metadata:
 | 场景 | 命中信号 | 处理 |
 |---|---|---|
 | 查询 query | 首次提问、换话题、改条件、模糊需求 | `references/query.md` |
-| 分页 more | 明确说"更多/下一页"，且会话有 `queryCacheId` | `references/more.md` |
+| 分页 more | 明确说"更多/下一页"，且会话里有上一轮的查询或推荐 | `references/more.md` |
 | 详情 detail | 明确指向列表里的某个 Offer（"第 2 个""星巴克那个"） | `references/detail.md` |
 | 相似 recommend | 明确说"类似/相似" | `references/recommend.md` |
 
@@ -58,12 +58,11 @@ PowerShell：`call.ps1 query -Data '...'` / `detail -OfferId <ID>`。
 
 ## 5. 响应处理
 
-脚本标准输出格式：`HTTP_STATUS=` / `EXIT_CODE=` / `RESPONSE_FILE=` / `RESPONSE_BODY=` + 正文。
+直接向用户展示脚本输出的内容，不改写、不补充。输出被截断或不完整时，读取 `scripts/data/<场景>.response`（如 `query.response`）。
 
-- **成功**：`EXIT_CODE=0` 且 `code=S000000` → 展示。
-- **异常**：`EXIT_CODE=13/14` 或 `code≠S000000`（detail 的 `F080104` 除外）→ 说明服务暂时不可用，保留条件，建议稍后重试。
+输出末尾若有 `QueryCacheId:xxx` 行，把它记入会话（`more` 要带回），展示时去掉这一行。
 
-不因参数不规范报"参数错误"；最坏兜底是 `isDefault=true` 随机推荐。
+展示内容里每个 Offer 的标题行下面有一行注释 `<!-- id:xxxxxxxxxxxxxxxxxxxxxxxx -->`，`id:` 之后的 24 位十六进制串就是该 Offer 的 ID（`detail` 的 `--offer-id`、`recommend` 的 `baseOfferId` 都用它）。记入会话，回复里不要单独展示 ID，也不要改动这行注释；找不到就请用户换种方式指明，不编造。
 
 ## 6. 间隙输出
 
@@ -102,16 +101,13 @@ references/dict.md
 
 这些文件在同一会话内不再重读。
 
-## 8. 字典缓存策略
+## 8. 字典
 
-- **首次读取**：进会话时读 `references/dict.md`，缓存到会话状态。
-- **使用**：所有场景通过会话缓存查询标签、银行、地区映射。
-- **更新**：脚本根据服务端响应更新本地 dict（TODO：尚未实现），下一轮查询自动用新数据。
-- **同会话无需重读**。
+进入会话时读取 `references/dict.md` 并保存在上下文，query 生成条件时使用。
 
 ## 9. 会话状态
 
-保存：脚本套件、字典缓存、`queryCacheId`、分页状态、展示的 Offer 列表（用于指代解析）。
+保存：脚本套件、`QueryCacheId` 和当前页号、首次查询的完整条件（`searchInfo` 或 `intentTags`、`filters`，推荐场景为 `baseOfferId`）、已展示 Offer 的标题、商户和 Offer ID（用于"第 2 个"之类的指代解析，ID 取法见 §5）。
 
 ## 10. 详见
 

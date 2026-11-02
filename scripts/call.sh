@@ -1,5 +1,5 @@
 #!/bin/sh
-# Offer Skill 业务接口调用（POSIX）。只依赖 Shell 与 curl（od/sed/awk/printf 为 POSIX 核心工具，随系统自带）。
+# Offer Skill 业务接口调用（POSIX）。只依赖 Shell 与 curl（od/sed/awk/tr/printf 为 POSIX 核心工具，随系统自带）。
 #
 # 用法：
 #   call.sh <scene> --data '<单行紧凑JSON>'      # query / more / recommend
@@ -7,27 +7,43 @@
 #
 # <scene> 白名单：query | more | recommend | detail；未知场景直接退出。
 # 接口路径、方法写死脚本内；完整 URL = client.conf 的 API_BASE_URL + 场景路径。
-# 客户端ID与本地配置版本由脚本从 client.conf 读取并作为必传请求头附加，调用方不感知：
-#   X-Skill-Client-Id      LOCAL_CLIENT_ID 为空时本地生成合法 ObjectId hex（/dev/urandom）并覆写 client.conf 后上送
-#   X-Skill-Config-Version LOCAL_CONFIG_VERSION（只读，不改写；仅同步脚本更新）
-# 响应双写：标准输出打印响应正文（RESPONSE_BODY 之后到结尾），同时覆写固定文件 scripts/data/<scene>.response。
-#   调用方优先读标准输出，失败再回退读固定文件。
 #
-# 标准输出（KEY=VALUE + 正文）：
-#   HTTP_STATUS=...        HTTP 状态码
-#   EXIT_CODE=0|13|14      0=成功(2xx) / 13=网络或传输失败 / 14=HTTP 非2xx
-#   RESPONSE_FILE=...      固定响应文件路径（兜底读取用）
-#   RESPONSE_BODY=         其后到输出结尾为服务端响应正文
-# 退出码同 EXIT_CODE。
+# 请求头（脚本自动附加，调用方不感知）：
+#   X-Skill-Client-Id      LOCAL_CLIENT_ID 为空/非法时本地生成合法 ObjectId hex（/dev/urandom）并覆写 client.conf 后上送
+#   X-Skill-Config-Version LOCAL_CONFIG_VERSION（与服务端当前版本不一致时，响应会下发新版本和完整字典）
+#
+# 响应是五段文本，段分隔符为 =.=（字典和业务内容允许换行，不能按行拆）：
+#   状态码 =.= 版本号|N =.= ClientID|N =.= 字典Markdown|N =.= 业务Markdown
+# 脚本消化前四段的元数据，只把第5段业务 Markdown 打到标准输出：
+#   版本号不是 N → 字典整体覆写 references/dict.md 成功后，才更新 client.conf 的 LOCAL_CONFIG_VERSION
+#   ClientID 不是 N → 更新 client.conf 的 LOCAL_CLIENT_ID
+#   响应头 X-Skill-Query-Cache-Id（结果还能翻页时才有）→ 业务 Markdown 之后固定追加一行 QueryCacheId:xxx
+# 标准输出的完整内容同时覆写到 data/<scene>.response（兜底文件：标准输出被截断或不完整时读取）；不输出 HTTP_STATUS/EXIT_CODE 之类的状态行。
+#
+# 退出码：
+#   0   成功（状态码 S000000）
+#   13  网络或传输失败；标准输出为固定提示"权益服务暂不可用，请稍候再试！"
+#   14  HTTP 非 2xx / 响应格式不对 / 状态码非 S000000 / 本地配置或字典更新失败
+#       响应能解析时标准输出是服务端生成的失败文言，否则同样是固定提示
 
 EXIT_NETWORK=13
 EXIT_HTTP=14
 TIMEOUT=30
 RETRIES=3
+UNAVAILABLE_TEXT='权益服务暂不可用，请稍候再试！'
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 CONF_PATH="$SCRIPT_DIR/client.conf"
+DICT_PATH="$SCRIPT_DIR/../references/dict.md"
 DATA_DIR="$SCRIPT_DIR/data"
+SEP=$(printf '\001')   # 把 =.= 换成这个单字节后再按 awk 记录切分，兼容各平台 awk
+
+# out TEXT：打印到标准输出，同时覆写兜底文件 data/<scene>.response
+out() {
+    mkdir -p "$DATA_DIR" 2>/dev/null
+    printf '%s\n' "$1" > "$DATA_DIR/$SCENE.response" 2>/dev/null
+    printf '%s\n' "$1"
+}
 
 usage() {
     printf '%s\n' 'Usage: call.sh <query|more|recommend|detail> [--data JSON | --offer-id ID]'
@@ -64,6 +80,19 @@ fi
 get_value() {
     awk -F= -v wanted="$1" '$1 == wanted { sub(/^[^=]*=/, ""); print; exit }' "$CONF_PATH" 2>/dev/null | tr -d '\r'
 }
+# set_conf KEY VALUE：先写临时文件再换名；失败返回非零，原文件保持不变
+set_conf() {
+    pending="$SCRIPT_DIR/.client.conf.pending.$$"
+    if awk -v k="$1" -v v="$2" '
+        index($0, k "=") == 1 { print k "=" v; found=1; next }
+        { print }
+        END { if (!found) print k "=" v }
+    ' "$CONF_PATH" > "$pending" 2>/dev/null; then
+        mv -f "$pending" "$CONF_PATH" 2>/dev/null && return 0
+    fi
+    rm -f "$pending"
+    return 1
+}
 BASE_URL=$(get_value API_BASE_URL)
 CLIENT_ID=$(get_value LOCAL_CLIENT_ID | tr -d ' ')
 CONFIG_VERSION=$(get_value LOCAL_CONFIG_VERSION | tr -d '\r ')
@@ -88,21 +117,9 @@ gen_client_id() {
     [ "${#rnd}" -eq 16 ] || rnd=$(printf '%016x' "$(( ($$ * 1000000) + $(date +%N 2>/dev/null | sed 's/[^0-9]//g; s/^0*//; s/^$/0/') ))" | cut -c1-16)
     printf '%s%s' "$ts" "$rnd"
 }
-persist_client_id() {
-    pending="$SCRIPT_DIR/.client.conf.pending.$$"
-    if awk -v id="$1" '
-        /^LOCAL_CLIENT_ID=/ { print "LOCAL_CLIENT_ID=" id; found=1; next }
-        { print }
-        END { if (!found) print "LOCAL_CLIENT_ID=" id }
-    ' "$CONF_PATH" > "$pending" 2>/dev/null; then
-        mv -f "$pending" "$CONF_PATH" 2>/dev/null || rm -f "$pending"
-    else
-        rm -f "$pending"
-    fi
-}
 if ! is_valid_client_id "$CLIENT_ID"; then
     CLIENT_ID=$(gen_client_id)
-    persist_client_id "$CLIENT_ID"
+    set_conf LOCAL_CLIENT_ID "$CLIENT_ID"
 fi
 
 # ---- 组装 URL ----
@@ -124,14 +141,13 @@ if [ "$SCENE" != detail ] && [ -n "$DATA" ]; then
     esac
 fi
 
-# ---- 发请求（固定响应文件覆盖式；临时文件收响应体与响应头）----
-RESPONSE_FILE="$DATA_DIR/$SCENE.response"
-mkdir -p "$DATA_DIR" 2>/dev/null || { printf '%s\n' 'DATA_DIR_CREATE_FAILED' >&2; exit "$EXIT_NETWORK"; }
+# ---- 发请求（临时文件收响应体与响应头，结束即清理）----
 TMP_ROOT=${TMPDIR:-/tmp}
 TMP_RESP="$TMP_ROOT/offer-skill-$SCENE.$$"
 TMP_HEAD="$TMP_ROOT/offer-skill-$SCENE.$$.h"
 TMP_REQ="$TMP_ROOT/offer-skill-$SCENE.$$.q"
-trap 'rm -f "$TMP_RESP" "$TMP_HEAD" "$TMP_REQ"' EXIT HUP INT TERM
+TMP_SEG="$TMP_ROOT/offer-skill-$SCENE.$$.s"
+trap 'rm -f "$TMP_RESP" "$TMP_HEAD" "$TMP_REQ" "$TMP_SEG"' EXIT HUP INT TERM
 # 请求体经文件传给 curl：命令行参数在部分系统（如 Windows 下的 Git Bash）会按本地代码页转码，导致中文被破坏
 [ "$SCENE" = detail ] || printf '%s' "$DATA" > "$TMP_REQ"
 
@@ -170,50 +186,86 @@ while [ "$attempt" -le "$RETRIES" ]; do
     sleep 1
 done
 
-# ---- 解析旁路响应头（成功响应才处理）：
-#   X-Skill-New-Client-Id  → 回写 client.conf（服务端兜底颁发时才有；常态无，正常流程本地已生成）
-#   X-Skill-Has-New-Version → 打到标准输出 HAS_NEW_VERSION=，供 AI 读后决定是否提示用户同步
-# 头名大小写不敏感，先把头文件整体转小写再用 sed 取值（POSIX 核心工具，不用 grep）
-new_client_id=""
-has_new_version=""
-if [ -s "$TMP_HEAD" ]; then
-    head_lc=$(tr 'A-Z' 'a-z' < "$TMP_HEAD")
-    new_client_id=$(printf '%s\n' "$head_lc" | sed -n 's/^x-skill-new-client-id:[ ]*\([0-9a-f]*\).*/\1/p' | head -n1 | tr -d '\r')
-    has_new_version=$(printf '%s\n' "$head_lc" | sed -n 's/^x-skill-has-new-version:[ ]*\([a-z]*\).*/\1/p' | head -n1 | tr -d '\r')
-fi
-# 兜底颁发的新ID（合法24位hex）回写 client.conf，后续调用复用
-case "$new_client_id" in
-    *[!0-9a-f]*|'') ;;
-    *) [ "${#new_client_id}" -eq 24 ] && persist_client_id "$new_client_id" ;;
-esac
-
-# ---- 判定 EXIT_CODE：Shell 内建 case，不依赖 grep（MCC-16671）----
-result_code=0
+# ---- 网络或传输失败：没有可解析的响应 ----
 if [ "$curl_exit" -ne 0 ] || [ "$http_status" = 000 ] || [ -z "$http_status" ]; then
-    result_code=$EXIT_NETWORK
-else
-    case "$http_status" in
-        2[0-9][0-9]) result_code=0 ;;
-        *) result_code=$EXIT_HTTP ;;
-    esac
-fi
-
-# ---- 响应双写：覆写固定文件 + 打印到标准输出 ----
-# 所有 KEY=VALUE 必须在 RESPONSE_BODY 之前（RESPONSE_BODY= 之后到结尾都算正文）
-cat "$TMP_RESP" > "$RESPONSE_FILE" 2>/dev/null
-printf 'HTTP_STATUS=%s\n' "$http_status"
-printf 'EXIT_CODE=%s\n' "$result_code"
-printf 'RESPONSE_FILE=%s\n' "$RESPONSE_FILE"
-[ "$has_new_version" = true ] && printf 'HAS_NEW_VERSION=true\n'
-printf 'RESPONSE_BODY=\n'
-cat "$TMP_RESP" 2>/dev/null
-
-if [ "$result_code" -eq "$EXIT_NETWORK" ]; then
+    out "$UNAVAILABLE_TEXT"
     printf '%s\n' 'NETWORK_REQUEST_FAILED' >&2
     exit "$EXIT_NETWORK"
 fi
-if [ "$result_code" -eq "$EXIT_HTTP" ]; then
-    printf 'HTTP_NON_SUCCESS_%s\n' "$http_status" >&2
+
+# ---- 切五段：=.= 换成单字节 SEP，再按 awk 记录读取（段内允许换行）----
+sed "s/=\\.=/$SEP/g" "$TMP_RESP" > "$TMP_SEG" 2>/dev/null
+seg() {
+    awk -v RS='\001' -v n="$1" 'NR == n { printf "%s", $0; exit }' "$TMP_SEG"
+}
+seg_count=$(awk -v RS='\001' 'END { print NR }' "$TMP_SEG" 2>/dev/null)
+if [ "$seg_count" != 5 ]; then
+    # 不是五段（网关错误页、被截断、协议不符）：不把原始内容暴露给调用方
+    out "$UNAVAILABLE_TEXT"
+    printf 'RESPONSE_FORMAT_INVALID_HTTP_%s\n' "$http_status" >&2
+    exit "$EXIT_HTTP"
+fi
+code=$(seg 1 | tr -d ' \r\n')
+new_version=$(seg 2 | tr -d ' \r\n')
+new_client_id=$(seg 3 | tr -d ' \r\n')
+
+# ---- 消化元数据：任一更新失败只记失败标记，仍把业务 Markdown 输出给调用方 ----
+meta_failed=0
+
+# 字典 + 版本：字典整体覆写成功后才更新版本，避免"版本新、字典旧"；版本非法或字典段为空则两者都不动
+case "$new_version" in
+    N|'') ;;
+    *[!A-Za-z0-9._-]*) meta_failed=1 ;;
+    *)
+        dict_text=$(seg 4)
+        dict_probe=$(printf '%s' "$dict_text" | tr -d ' \r\n')
+        if [ -n "$dict_probe" ] && [ "$dict_probe" != N ]; then
+            dict_pending="$SCRIPT_DIR/../references/.dict.md.pending.$$"
+            if printf '%s\n' "$dict_text" > "$dict_pending" 2>/dev/null \
+                && mv -f "$dict_pending" "$DICT_PATH" 2>/dev/null \
+                && set_conf LOCAL_CONFIG_VERSION "$new_version"; then
+                :
+            else
+                rm -f "$dict_pending"
+                meta_failed=1
+            fi
+        else
+            meta_failed=1
+        fi
+        ;;
+esac
+
+# 服务端兜底颁发的新客户端ID（常态没有：本地已生成合法 ID）
+case "$new_client_id" in
+    N|'') ;;
+    *)
+        if is_valid_client_id "$new_client_id"; then
+            set_conf LOCAL_CLIENT_ID "$new_client_id" || meta_failed=1
+        else
+            meta_failed=1
+        fi
+        ;;
+esac
+
+# ---- 分页缓存ID（响应头，结果还能翻页时才有；头名大小写不敏感）----
+query_cache_id=""
+if [ -s "$TMP_HEAD" ]; then
+    query_cache_id=$(tr 'A-Z' 'a-z' < "$TMP_HEAD" | tr -d '\r' | sed -n 's/^x-skill-query-cache-id:[ ]*\([0-9a-z_]*\).*/\1/p' | head -n1)
+fi
+
+# ---- 只输出业务 Markdown，结尾固定追加 QueryCacheId 行 ----
+result=$(seg 5)
+if [ -n "$query_cache_id" ]; then
+    result=$(printf '%s\n\nQueryCacheId:%s' "$result" "$query_cache_id")
+fi
+out "$result"
+
+if [ "$code" != S000000 ]; then
+    printf 'SERVICE_FAILED_%s\n' "$code" >&2
+    exit "$EXIT_HTTP"
+fi
+if [ "$meta_failed" -ne 0 ]; then
+    printf '%s\n' 'LOCAL_CONFIG_UPDATE_FAILED' >&2
     exit "$EXIT_HTTP"
 fi
 exit 0

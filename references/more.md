@@ -6,10 +6,16 @@
 
 ## 流程
 
-1. 从会话取 `queryCacheId`，目标页 = `currentPage + 1`。
+1. 从会话取 `QueryCacheId` 和当前页号，目标页 = 当前页号 + 1。会话里没有 `QueryCacheId` 也照常调用，`queryCacheId` 传空串，其余照常。
 2. 带上首次全部条件：查询场景带原来的 `searchInfo` 或 `intentTags` 和 `filters`，推荐场景带 `baseOfferId`；用不到的字段传空。不能只传 `queryCacheId` 和 `page`。
-3. 按 `SKILL.md` §4 调 `call more --data '<含 queryCacheId/page/原始条件的 JSON>'`。
-4. 按 `SKILL.md` §5 判定响应，并用响应里的 `queryCacheId`/`currentPage`/`totalPages`/`hasMore` 更新会话状态。
+3. 按 `SKILL.md` §4 调 `call more --data '<含 queryCacheId/page/原始条件的 JSON>'`，按 §5 原样展示输出。
+4. 更新会话状态，只看输出末尾有没有 `QueryCacheId:xxx` 行：
+
+| 输出末尾 | 会话状态 |
+|---|---|
+| 有，且和刚发出的相同 | 页号 = 目标页，`QueryCacheId` 不变 |
+| 有，但和刚发出的不同 | 以新值替换，页号 = 1（等于重新从第 1 页开始） |
+| 没有 | `QueryCacheId` 清空；后面用户再要"更多"仍可调用，由服务端给出说明 |
 
 请求 JSON 示例：
 
@@ -17,18 +23,8 @@
 {"queryCacheId":"cache_123","page":2,"intentTags":[{"tagName":"温泉度假","matchScore":85}],"filters":{"regions":["香港"]},"baseOfferId":""}
 ```
 
-响应分支：
-
-| 响应 | 做法 |
-|---|---|
-| 正常下一页（`isDefault=false`，页号相符） | 按列表展示；`hasMore=true` 结尾问是否继续 |
-| 缓存过期重新匹配（请求 `page>1` 却返回 `currentPage=1`） | 当作第 1 页展示，换用新 `queryCacheId`；不让用户重新描述需求、不提页号 |
-| `isDefault=true`（没有更多了） | 说明没有更多符合条件的权益、展示参考推荐；不再提供"更多"，会话 `hasMore` 置 `false` |
-
-列表字段取值同查询：每项取 `title`、`merchantName`、`description`、`offerUrl`，每页最多 5 条，不重排。
-
 ## 约束
 
-- 不传 `pageSize`；不继续用已被替换的旧 `queryCacheId`。
+- 不传 `pageSize`；发出的 `queryCacheId` 以会话里最新值为准，不用被替换掉的旧值。
 - 不把用户后说的新条件混进分页：分页冻结首次条件，新条件走新的 query。
-- 会话里没有 `queryCacheId` 时不调本接口，回到 query。
+- 展示内容里的 Offer 追加进会话的指代列表（含 Offer ID，取法见 `SKILL.md` §5）。

@@ -1,5 +1,14 @@
 # 变更记录
 
+## 未发布
+基于 MCC-16172 优化改造设计：业务接口改为五段文本响应，客户端大幅压缩响应处理。
+- 单一脚本：移除 `sync.sh` / `sync.ps1`、同步场景（`references/sync.md`）、`scripts/dict.txt`；字典改为 `references/dict.md`，版本、字典、客户端ID 随业务调用按需更新。
+- 响应解析：`call` 按五段（`状态码=.=版本号|N=.=ClientID|N=.=字典Markdown|N=.=业务Markdown`）解析，标准输出只有业务 Markdown；不再输出 `HTTP_STATUS`/`EXIT_CODE`/`RESPONSE_FILE`/`RESPONSE_BODY`/`HAS_NEW_VERSION`；输出内容同时覆写 `scripts/data/<场景>.response` 作为截断时的兜底读取文件；拿不到后端响应、网络异常、响应格式不对时输出固定文言"权益服务暂不可用，请稍候再试！"。
+- 翻页凭据：响应头 `X-Skill-Query-Cache-Id` 由 `call` 转成输出末尾一行 `QueryCacheId:xxx`，AI 记入会话、不展示给用户，`more` 带回。
+- 失败处理：网络失败（13）、HTTP 非 2xx/响应格式不对/状态码非成功（14）；标准输出仍是给用户看的文字。
+- Agent 侧压缩：`SKILL.md` §5 精简为"直接展示脚本输出，截断时读兜底文件"；`query.md` / `more.md` / `detail.md` / `recommend.md` 删除对响应 JSON 字段（`isDefault`/`hasMore`/`currentPage` 等）和渲染格式的约定；开场、结尾、兜底说明都由服务端写好。
+- Offer ID：服务端在每个 Offer 标题行下输出注释 `<!-- id:xxx -->`，详情/相似推荐由此取 ID；`QueryCacheId` 仍走响应头，由脚本输出到末尾。
+- 字典读取：进会话时读取 `references/dict.md` 保存在上下文。
 ## 0.2.0 - 2026-10-29
 
 面向境内 Agent 运行开销的结构与调用链优化（MCC-16172）。
