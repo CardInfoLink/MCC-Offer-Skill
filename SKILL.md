@@ -89,26 +89,25 @@ PowerShell：`call.ps1 query -Data '...'` / `detail -OfferId <ID>`。
 
 ## 7. 文件读取优化（初期入口）
 
-**一次性读取多个参考文件，避免串行往返**：首次进入本 Skill 时，AI 可并行读取：
+**一次性读取多个参考文件，避免串行往返**：首次进入本 Skill 时，AI 可并行优先读取：
 
 ```
 references/query.md
+references/dict.md
+```
+其中 `references/dict.md` 并保存在上下文，后续 query 生成条件时使用。
+
+其他文件可以在对应场景再阅读：
+```
 references/more.md
 references/detail.md
 references/recommend.md
-references/dict.md
 ```
 
-这些文件在同一会话内不再重读。
-
-## 8. 字典
-
-进入会话时读取 `references/dict.md` 并保存在上下文，query 生成条件时使用。
-
-## 9. 会话状态
+## 8. 会话状态
 
 保存：脚本套件、`QueryCacheId` 和当前页号、首次查询的完整条件（`searchInfo` 或 `intentTags`、`filters`，推荐场景为 `baseOfferId`）、已展示 Offer 的标题、商户和 Offer ID（用于"第 2 个"之类的指代解析，ID 取法见 §5）。
 
-## 10. 详见
+## 9. 详见
 
 各场景完整逻辑、条件提取、主题判定、请求/响应格式详见 `references/` 中的对应文档。
