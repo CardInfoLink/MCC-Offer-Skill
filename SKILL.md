@@ -58,11 +58,17 @@ PowerShell：`call.ps1 query -Data '...'` / `detail -OfferId <ID>`。
 
 ## 5. 响应处理
 
-直接向用户展示脚本输出的内容，不改写、不补充。输出被截断或不完整时，读取 `scripts/data/<场景>.response`（如 `query.response`）。
+直接向用户展示脚本输出，不改写、不补充业务内容。输出被截断或不完整时，读取 `scripts/data/<场景>.response`（如 `query.response`）。
 
 输出末尾若有 `QueryCacheId:xxx` 行，把它记入会话（`more` 要带回），展示时去掉这一行。
 
 展示内容里每个 Offer 的标题行下面有一行注释 `<!-- id:xxxxxxxxxxxxxxxxxxxxxxxx -->`，`id:` 之后的 24 位十六进制串就是该 Offer 的 ID（`detail` 的 `--offer-id`、`recommend` 的 `baseOfferId` 都用它）。记入会话，回复里不要单独展示 ID，也不要改动这行注释；找不到就请用户换种方式指明，不编造。
+
+输出内容中包含 Offer 时，在全部输出内容的结尾追加以下固定文案，不插入 Offer 之间，也不改写脚本原文：
+
+> 为您展示推荐的 Offer，具体激活使用细则需以相关活动平台为准，敬请理解。
+
+该结尾文案适用于 query、more、detail、recommend 四类场景；无 Offer 返回时不追加。
 
 ## 6. 间隙输出
 
