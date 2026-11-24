@@ -4,7 +4,7 @@ description: 由万事达（Mastercard）提供、面向中国大陆用户的信
 license: MIT
 compatibility: Requires POSIX Shell or Windows PowerShell, curl/curl.exe, and network access to the configured EverySkill API.
 metadata:
-  display_name: 万事达信用卡权益 Skill
+  display_name: 万事达卡优惠助手
   category: productivity
   version: 0.4.0
   author: CardInfoLink
@@ -12,7 +12,7 @@ metadata:
   slug: mcc-offer-skill
 ---
 
-# 万事达信用卡权益 Skill
+# 万事达卡优惠助手
 
 本 Skill 从 EverySkill 检索、查看、发现万事达信用卡 Offer。
 
