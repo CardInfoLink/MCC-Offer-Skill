@@ -1,136 +1,143 @@
 #!/bin/sh
+# MCC-Offer-Skill 打包脚本（POSIX sh，macOS / Linux / Git Bash 可用）
+# 行为与 package/package.ps1 保持一致：
+#   1. 按 SKILL.md 重新生成 .claude-plugin / .cursor-plugin
+#   2. 生成 dist/mcc-offer-skill-workbuddy、dist/mcc-offer-skill-doubaowork 及对应 zip
+#   3. 出厂化 client.conf、清理 scripts/data 运行时文件、强制 .sh 为 LF
+# 用法：sh package/package.sh
 
 set -eu
 
 SOURCE_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 PACKAGE_DIR="${SOURCE_ROOT}/dist"
-TESTING=false
-
-# Parse arguments
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --testing) TESTING=true; shift ;;
-    *) shift ;;
-  esac
-done
+SKILL_MD="${SOURCE_ROOT}/SKILL.md"
 
 fail() { printf 'ERROR=%s\n' "$1" >&2; exit 1; }
 
-# Extract YAML frontmatter from SKILL.md
-extract_frontmatter() {
-  local key="$1"
-  local file="$2"
-  local in_metadata=false
-  
-  awk -v key="$key" -v in_meta=0 '
-    /^---$/ { if (NR == 1) { start=1; next } else { exit } }
-    start == 1 && /^metadata:/ { in_meta=1; next }
-    start == 1 && in_meta && /^  '"$key"':/ {
-      match($0, /: (.*)/, arr)
-      sub(/^ *'"$key"': */, "")
-      print
-      exit
+# ---------------------------------------------------------------------------
+# 工具函数
+# ---------------------------------------------------------------------------
+
+# 读取 SKILL.md frontmatter 中某个键的值（顶层或 metadata 下均可）。
+# 只用 POSIX awk 语法，兼容 macOS 自带 awk；先去掉 CR，兼容 CRLF 源文件。
+fm_value() {
+  tr -d '\r' < "$2" | awk -v key="$1" '
+    /^---[[:space:]]*$/ { fm++; if (fm == 2) exit; next }
+    fm == 1 {
+      k = key ":"
+      line = $0
+      sub(/^[[:space:]]+/, "", line)
+      if (index(line, k) == 1) {
+        v = substr(line, length(k) + 1)
+        sub(/^[[:space:]]+/, "", v)
+        sub(/[[:space:]]+$/, "", v)
+        print v
+        exit
+      }
     }
-    start == 1 && /^[^ ]/ && in_meta { exit }
-    start == 1 && !in_meta && /^'"$key"':/ {
-      match($0, /: (.*)/, arr)
-      sub(/^ *'"$key"': */, "")
-      print
-      exit
-    }
-  ' "$file"
+  '
 }
 
-# Verify SKILL.md structure
-[ -f "${SOURCE_ROOT}/SKILL.md" ] || fail "MISSING_SKILL.md"
-[ -f "${SOURCE_ROOT}/.claude-plugin/plugin.json" ] || fail "MISSING_plugin.json"
+# 输出 SKILL.md 正文（第二个 --- 之后的全部内容，正文里再出现的 --- 原样保留）。
+fm_body() {
+  tr -d '\r' < "$1" | awk '
+    fm < 2 && /^---[[:space:]]*$/ { fm++; next }
+    fm >= 2 { print }
+  '
+}
 
-# Extract metadata from SKILL.md
-NAME=$(extract_frontmatter "name" "${SOURCE_ROOT}/SKILL.md")
-VERSION=$(extract_frontmatter "version" "${SOURCE_ROOT}/SKILL.md" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-SLUG=$(extract_frontmatter "slug" "${SOURCE_ROOT}/SKILL.md" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-DISPLAY_NAME=$(extract_frontmatter "displayName" "${SOURCE_ROOT}/SKILL.md" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-SUMMARY=$(extract_frontmatter "summary" "${SOURCE_ROOT}/SKILL.md" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-DESCRIPTION=$(extract_frontmatter "description" "${SOURCE_ROOT}/SKILL.md")
-LICENSE=$(extract_frontmatter "license" "${SOURCE_ROOT}/SKILL.md" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-AUTHOR=$(extract_frontmatter "author" "${SOURCE_ROOT}/SKILL.md" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-HOMEPAGE=$(extract_frontmatter "homepage" "${SOURCE_ROOT}/SKILL.md" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
-CATEGORY=$(extract_frontmatter "category" "${SOURCE_ROOT}/SKILL.md" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+# JSON 字符串转义：反斜杠、双引号。
+json_escape() {
+  printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
+}
 
-[ -n "$NAME" ] || fail "MISSING_name_in_SKILL"
-[ -n "$VERSION" ] || fail "MISSING_version_in_SKILL"
-[ -n "$SLUG" ] || fail "MISSING_slug_in_metadata"
+# 把文本写入文件，末尾不追加换行（与 package.ps1 的 WriteAllText 一致）。
+write_text() {
+  printf '%s' "$2" > "$1"
+}
 
-WORKBUDDY_DIR="${PACKAGE_DIR}/mcc-offer-skill-workbuddy-${VERSION}"
+# 去掉文件中的 CR，强制 LF。
+to_lf() {
+  tr -d '\r' < "$1" > "$1.lf.tmp" && mv "$1.lf.tmp" "$1"
+}
 
-mkdir -p "${WORKBUDDY_DIR}"
+# ---------------------------------------------------------------------------
+# 读取元数据
+# ---------------------------------------------------------------------------
 
-# Copy source files
-cp -r \
-  "${SOURCE_ROOT}/SKILL.md" \
-  "${SOURCE_ROOT}/scripts" \
-  "${SOURCE_ROOT}/sub-skills" \
-  "${SOURCE_ROOT}/references" \
-  "${WORKBUDDY_DIR}/"
+[ -f "$SKILL_MD" ] || fail "MISSING_SKILL.md"
 
-# Apply testing mode: replace production URL with testing URL
-if [ "$TESTING" = true ]; then
-  CLIENT_CONF="${WORKBUDDY_DIR}/scripts/client.conf"
-  if [ -f "$CLIENT_CONF" ]; then
-    sed -i 's|API_BASE_URL=https://offercent\.azpromotion\.com|API_BASE_URL=https://offercent.ipay.so|g' "$CLIENT_CONF"
-  fi
-fi
+NAME_ID=$(fm_value name "$SKILL_MD")
+DISPLAY_NAME=$(fm_value display_name "$SKILL_MD")
+VERSION=$(fm_value version "$SKILL_MD")
+DESCRIPTION=$(fm_value description "$SKILL_MD")
+LICENSE_VAL=$(fm_value license "$SKILL_MD")
+AUTHOR=$(fm_value author "$SKILL_MD")
+HOMEPAGE=$(fm_value homepage "$SKILL_MD")
+CATEGORY=$(fm_value category "$SKILL_MD")
+SLUG=$(fm_value slug "$SKILL_MD")
 
-# Create WorkBuddy-specific frontmatter in SKILL.md
-SKILL_MD_PATH="${WORKBUDDY_DIR}/SKILL.md"
-TEMP_SKILL_MD="${SKILL_MD_PATH}.tmp"
+[ -n "$NAME_ID" ] || fail "MISSING_name"
+[ -n "$VERSION" ] || fail "MISSING_version"
+[ -n "$DESCRIPTION" ] || fail "MISSING_description"
 
-# Extract body after frontmatter
-if head -n 1 "$SKILL_MD_PATH" | grep -q '^---'; then
-  tail_n +2 "$SKILL_MD_PATH" | awk '/^---$/{found=1; next} found' > "$TEMP_SKILL_MD" || true
-  BODY=$(cat "$TEMP_SKILL_MD")
-else
-  BODY=$(cat "$SKILL_MD_PATH")
-fi
+[ -n "$SLUG" ] || SLUG="$NAME_ID"
+[ -n "$DISPLAY_NAME" ] || DISPLAY_NAME="$NAME_ID"
+[ -n "$LICENSE_VAL" ] || LICENSE_VAL="MIT"
 
-# Create WorkBuddy frontmatter (includes all fields)
-cat > "$SKILL_MD_PATH" << EOF
----
-name: ${NAME}
-slug: ${SLUG}
-displayName: ${DISPLAY_NAME}
-version: ${VERSION}
-summary: ${SUMMARY}
-description: ${DESCRIPTION}
-license: ${LICENSE}
-compatibility: Requires POSIX Shell or Windows PowerShell, curl/curl.exe, and network access to the configured EverySkill API.
----
-EOF
+REPOSITORY="https://github.com/CardInfoLink/MCC-Offer-Skill"
 
-echo "$BODY" >> "$SKILL_MD_PATH"
-rm -f "$TEMP_SKILL_MD"
+E_SLUG=$(json_escape "$SLUG")
+E_VERSION=$(json_escape "$VERSION")
+E_DESC=$(json_escape "$DESCRIPTION")
+E_AUTHOR=$(json_escape "$AUTHOR")
+E_HOMEPAGE=$(json_escape "$HOMEPAGE")
+E_CATEGORY=$(json_escape "$CATEGORY")
+E_LICENSE=$(json_escape "$LICENSE_VAL")
+E_DISPLAY=$(json_escape "$DISPLAY_NAME")
+E_REPO=$(json_escape "$REPOSITORY")
 
-# Create skills/ subdirectory structure
-[ -d "${WORKBUDDY_DIR}/skills/mcc-offer-skill" ] || mkdir -p "${WORKBUDDY_DIR}/skills/mcc-offer-skill"
-cp -r \
-  "${WORKBUDDY_DIR}/SKILL.md" \
-  "${WORKBUDDY_DIR}/scripts" \
-  "${WORKBUDDY_DIR}/sub-skills" \
-  "${WORKBUDDY_DIR}/skills/mcc-offer-skill/"
+# Cursor 描述：去掉形如「（如……）」的举例括号
+CURSOR_DESC=$DESCRIPTION
+while :; do
+  case "$CURSOR_DESC" in
+    *"（如"*)
+      pre=${CURSOR_DESC%%"（如"*}
+      rest=${CURSOR_DESC#*"（如"}
+      case "$rest" in
+        *"）"*) post=${rest#*"）"} ;;
+        *) break ;;
+      esac
+      CURSOR_DESC="${pre}${post}"
+      ;;
+    *) break ;;
+  esac
+done
+CURSOR_DESC=$(printf '%s' "$CURSOR_DESC" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+E_CURSOR_DESC=$(json_escape "$CURSOR_DESC")
 
-# Create/update plugin.json
-cat > "${WORKBUDDY_DIR}/.claude-plugin/plugin.json" 2>/dev/null || mkdir -p "${WORKBUDDY_DIR}/.claude-plugin" && cat > "${WORKBUDDY_DIR}/.claude-plugin/plugin.json" << EOF
+# ---------------------------------------------------------------------------
+# 重新生成 .claude-plugin / .cursor-plugin
+# ---------------------------------------------------------------------------
+
+CLAUDE_DIR="${SOURCE_ROOT}/.claude-plugin"
+CURSOR_DIR="${SOURCE_ROOT}/.cursor-plugin"
+rm -rf "$CLAUDE_DIR" "$CURSOR_DIR"
+mkdir -p "$CLAUDE_DIR" "$CURSOR_DIR"
+
+# 键后两个空格，与 package.ps1（ConvertTo-Json）输出保持字节一致，避免无意义 diff。
+CONTENT=$(cat <<EOF
 {
-  "name": "${NAME}",
-  "version": "${VERSION}",
-  "description": "${DESCRIPTION}",
-  "author": {
-    "name": "${AUTHOR}"
+  "name":  "${E_SLUG}",
+  "version":  "${E_VERSION}",
+  "description":  "${E_DESC}",
+  "author":  {
+    "name":  "${E_AUTHOR}"
   },
-  "homepage": "${HOMEPAGE}",
-  "repository": "https://github.com/CardInfoLink/MCC-Offer-Skill",
-  "license": "${LICENSE}",
-  "keywords": [
+  "homepage":  "${E_HOMEPAGE}",
+  "repository":  "${E_REPO}",
+  "license":  "${E_LICENSE}",
+  "keywords":  [
     "agent-skills",
     "mastercard",
     "credit-card",
@@ -138,48 +145,232 @@ cat > "${WORKBUDDY_DIR}/.claude-plugin/plugin.json" 2>/dev/null || mkdir -p "${W
   ]
 }
 EOF
+)
+write_text "${CLAUDE_DIR}/plugin.json" "$CONTENT"
 
-# Create/update marketplace.json
-MARKETPLACE_NAME="${SLUG}-marketplace"
-cat > "${WORKBUDDY_DIR}/.claude-plugin/marketplace.json" << EOF
+CONTENT=$(cat <<EOF
 {
-  "name": "${MARKETPLACE_NAME}",
-  "description": "${DISPLAY_NAME} 插件目录。",
-  "owner": {
-    "name": "${AUTHOR}"
+  "name":  "${E_SLUG}-marketplace",
+  "description":  "${E_DISPLAY} 插件目录。",
+  "owner":  {
+    "name":  "${E_AUTHOR}"
   },
-  "plugins": [
+  "plugins":  [
     {
-      "name": "${NAME}",
-      "description": "${DESCRIPTION}",
-      "author": {
-        "name": "${AUTHOR}"
+      "name":  "${E_SLUG}",
+      "description":  "${E_DESC}",
+      "author":  {
+        "name":  "${E_AUTHOR}"
       },
-      "category": "${CATEGORY}",
-      "source": ".",
-      "strict": false,
-      "homepage": "${HOMEPAGE}"
+      "category":  "${E_CATEGORY}",
+      "source":  ".",
+      "strict":  false,
+      "homepage":  "${E_HOMEPAGE}"
     }
   ]
 }
 EOF
+)
+write_text "${CLAUDE_DIR}/marketplace.json" "$CONTENT"
 
-# Package into ZIP
-cd "${PACKAGE_DIR}"
-SUFFIX=$([ "$TESTING" = true ] && echo '-testing' || echo '')
-ZIP_FILE="mcc-offer-skill-workbuddy-${VERSION}${SUFFIX}.zip"
+CONTENT=$(cat <<EOF
+{
+  "name":  "${E_SLUG}",
+  "description":  "${E_CURSOR_DESC}",
+  "version":  "${E_VERSION}",
+  "author":  {
+    "name":  "${E_AUTHOR}"
+  },
+  "homepage":  "${E_HOMEPAGE}",
+  "repository":  "${E_REPO}",
+  "license":  "${E_LICENSE}",
+  "keywords":  [
+    "agent-skills",
+    "mastercard",
+    "credit-card",
+    "offers"
+  ]
+}
+EOF
+)
+write_text "${CURSOR_DIR}/plugin.json" "$CONTENT"
+
+CONTENT=$(cat <<EOF
+{
+  "name":  "${E_SLUG}-marketplace",
+  "owner":  {
+    "name":  "${E_AUTHOR}"
+  },
+  "plugins":  [
+    {
+      "name":  "${E_SLUG}",
+      "source":  ".",
+      "description":  "${E_CURSOR_DESC}",
+      "version":  "${E_VERSION}",
+      "author":  {
+        "name":  "${E_AUTHOR}"
+      },
+      "homepage":  "${E_HOMEPAGE}",
+      "repository":  "${E_REPO}",
+      "license":  "${E_LICENSE}",
+      "keywords":  [
+        "agent-skills",
+        "mastercard",
+        "credit-card",
+        "offers"
+      ]
+    }
+  ]
+}
+EOF
+)
+write_text "${CURSOR_DIR}/marketplace.json" "$CONTENT"
+
+# ---------------------------------------------------------------------------
+# 生成 workbuddy / doubaowork 两个生产包
+# ---------------------------------------------------------------------------
+
+# 压缩：优先 zip；没有时（如 Git Bash）依次回退到 bsdtar、python。
+# 约定：在待打包目录内执行，参数为输出 zip 的绝对路径，压缩 scripts / references / SKILL.md，
+# zip 内路径统一为正斜杠。
+ZIP_TOOL=""
 if command -v zip >/dev/null 2>&1; then
-  zip -r "${ZIP_FILE}" "mcc-offer-skill-workbuddy-${VERSION}" >/dev/null
+  ZIP_TOOL="zip"
+elif command -v tar >/dev/null 2>&1 && tar --version 2>/dev/null | grep -qi 'bsdtar'; then
+  ZIP_TOOL="bsdtar"
+elif command -v python3 >/dev/null 2>&1; then
+  ZIP_TOOL="python3"
+elif command -v python >/dev/null 2>&1; then
+  ZIP_TOOL="python"
+elif [ -x /c/Windows/System32/tar.exe ]; then
+  ZIP_TOOL="wintar"
 else
-  fail "zip_command_not_found"
+  fail "no_zip_tool_found(install_zip_or_python)"
 fi
 
-# Output results
-printf '%s\n' "NAME=${NAME}"
+make_zip() {
+  case "$ZIP_TOOL" in
+    zip)
+      zip -r -q -X "$1" scripts references SKILL.md
+      ;;
+    bsdtar)
+      tar -a -c -f "$1" scripts references SKILL.md
+      ;;
+    wintar)
+      /c/Windows/System32/tar.exe -a -c -f "$1" scripts references SKILL.md
+      ;;
+    python3|python)
+      "$ZIP_TOOL" - "$1" <<'PYEOF'
+import os, sys, zipfile
+out = sys.argv[1]
+with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+    for top in ("scripts", "references", "SKILL.md"):
+        if os.path.isdir(top):
+            for root, _dirs, files in os.walk(top):
+                for name in sorted(files):
+                    path = os.path.join(root, name)
+                    zf.write(path, path.replace(os.sep, "/"))
+        else:
+            zf.write(top, top)
+PYEOF
+      ;;
+  esac
+}
+
+mkdir -p "$PACKAGE_DIR"
+
+for PLATFORM in workbuddy doubaowork; do
+  DIR_NAME="mcc-offer-skill-${PLATFORM}"
+  TARGET_DIR="${PACKAGE_DIR}/${DIR_NAME}"
+  ZIP_PATH="${PACKAGE_DIR}/${DIR_NAME}.zip"
+
+  # 清空旧目录和旧 zip，避免混入残留文件
+  rm -rf "$TARGET_DIR"
+  rm -f "$ZIP_PATH"
+  mkdir -p "$TARGET_DIR"
+
+  # 复制生产文件：scripts、references、SKILL.md
+  [ -d "${SOURCE_ROOT}/scripts" ] || fail "MISSING_scripts_dir"
+  [ -d "${SOURCE_ROOT}/references" ] || fail "MISSING_references_dir"
+  cp -R "${SOURCE_ROOT}/scripts" "${TARGET_DIR}/scripts"
+  cp -R "${SOURCE_ROOT}/references" "${TARGET_DIR}/references"
+
+  # ===== 出厂化 client.conf（联调会改写源目录里的这个文件，不能带进安装包）=====
+  CONF="${TARGET_DIR}/scripts/client.conf"
+  if [ -f "$CONF" ]; then
+    to_lf "$CONF"
+    CONF_URL=$(sed -n 's/^API_BASE_URL=//p' "$CONF" | head -n 1 | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    CONF_HOST=${CONF_URL#http://}
+    CONF_HOST=${CONF_HOST#https://}
+    # 指向本机的地址说明源目录还处于联调状态，直接中止，避免把联调配置打进包
+    case "$CONF_HOST" in
+      127.0.0.1|127.0.0.1[:/]*|localhost|localhost[:/]*|0.0.0.0|0.0.0.0[:/]*)
+        fail "CLIENT_CONF_IS_LOCAL(${CONF_URL})_RESTORE_scripts/client.conf_BEFORE_PACKAGING"
+        ;;
+    esac
+    # 客户端ID由用户首次调用时本地生成，安装包里必须为空
+    sed 's/^LOCAL_CLIENT_ID=.*$/LOCAL_CLIENT_ID=/' "$CONF" > "${CONF}.tmp" && mv "${CONF}.tmp" "$CONF"
+  fi
+
+  # 清理 data 目录中的运行时文件（仅保留 .gitkeep 和 readme.md）
+  DATA_DIR="${TARGET_DIR}/scripts/data"
+  if [ -d "$DATA_DIR" ]; then
+    find "$DATA_DIR" -type f ! -name '.gitkeep' ! -name 'readme.md' -exec rm -f {} +
+  fi
+
+  # 清理系统杂项文件
+  find "$TARGET_DIR" -type f \( -name '.DS_Store' -o -name 'Thumbs.db' \) -exec rm -f {} +
+
+  # ===== 强制 .sh 使用 LF（源工作区若被 autocrlf 转成 CRLF，macOS/Linux 上 sh 会报错）=====
+  find "$TARGET_DIR" -type f -name '*.sh' | while IFS= read -r SH_FILE; do
+    to_lf "$SH_FILE"
+    chmod 755 "$SH_FILE"
+  done
+
+  # ===== SKILL.md 处理 =====
+  OUT_SKILL="${TARGET_DIR}/SKILL.md"
+  if [ "$PLATFORM" = "workbuddy" ]; then
+    # WorkBuddy：做 frontmatter 映射
+    {
+      printf '%s\n' '---'
+      printf '%s\n' "name: ${SLUG}"
+      printf '%s\n' "display_name: ${DISPLAY_NAME}"
+      printf '%s\n' "description: ${DESCRIPTION}"
+      printf '%s\n' "category: ${CATEGORY}"
+      printf '%s\n' "version: ${VERSION}"
+      printf '%s\n' "author: ${AUTHOR}"
+      printf '%s\n' '---'
+      fm_body "$SKILL_MD"
+    } > "$OUT_SKILL"
+  else
+    # DouBaoWork：SKILL.md 保持原始内容，仅统一为 LF
+    tr -d '\r' < "$SKILL_MD" > "$OUT_SKILL"
+  fi
+
+  # ===== 打包生产 ZIP（平铺：scripts / references / SKILL.md，路径使用正斜杠）=====
+  (
+    cd "$TARGET_DIR"
+    make_zip "$ZIP_PATH"
+  )
+
+  case "$PLATFORM" in
+    workbuddy) LABEL="WorkBuddy" ;;
+    *) LABEL="DouBaoWork" ;;
+  esac
+  printf '%s\n' "${LABEL} PRODUCTION PACKAGE: ${DIR_NAME}.zip"
+done
+
+printf '\n'
+printf '%s\n' "SUMMARY:"
+printf '%s\n' "NAME_ID=${NAME_ID}"
+printf '%s\n' "DISPLAY_NAME=${DISPLAY_NAME}"
 printf '%s\n' "VERSION=${VERSION}"
 printf '%s\n' "SLUG=${SLUG}"
-printf '%s\n' "DISPLAY_NAME=${DISPLAY_NAME}"
-printf '%s\n' "PACKAGE_PATH=${WORKBUDDY_DIR}"
-printf '%s\n' "ZIP_PATH=${PACKAGE_DIR}/${ZIP_FILE}"
-printf '%s\n' "TESTING=${TESTING}"
+printf '%s\n' "CATEGORY=${CATEGORY}"
+printf '%s\n' "WORKBUDDY_PRODUCTION_DIR=${PACKAGE_DIR}/mcc-offer-skill-workbuddy"
+printf '%s\n' "WORKBUDDY_PRODUCTION_ZIP=${PACKAGE_DIR}/mcc-offer-skill-workbuddy.zip"
+printf '%s\n' "DOUBAOWORK_PRODUCTION_DIR=${PACKAGE_DIR}/mcc-offer-skill-doubaowork"
+printf '%s\n' "DOUBAOWORK_PRODUCTION_ZIP=${PACKAGE_DIR}/mcc-offer-skill-doubaowork.zip"
+printf '%s\n' "CLAUDE_PLUGIN=${CLAUDE_DIR}"
+printf '%s\n' "CURSOR_PLUGIN=${CURSOR_DIR}"
 printf '%s\n' "PACKAGE=SUCCESS"

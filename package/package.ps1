@@ -251,6 +251,14 @@ foreach ($platform in @('workbuddy', 'doubaowork')) {
             Remove-Item -Force
     }
 
+    # ===== 强制 .sh 使用 LF（源工作区若被 autocrlf 转成 CRLF，macOS/Linux 上 sh 会报错）=====
+    Get-ChildItem -LiteralPath $TargetDir -Recurse -File -Filter '*.sh' | ForEach-Object {
+        $shText = [System.IO.File]::ReadAllText($_.FullName)
+        if ($shText.Contains("`r")) {
+            WriteUtf8File $_.FullName ($shText -replace "`r`n", "`n" -replace "`r", "`n")
+        }
+    }
+
     # ===== SKILL.md 处理 =====
     if ($platform -eq 'workbuddy') {
         # WorkBuddy：做 frontmatter 映射
