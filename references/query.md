@@ -50,6 +50,16 @@
 - "万事达""信用卡"、卡等级、达标门槛是上下文不是条件。
 - 没有任何事实条件时 `filters` 为 `null`。
 
+## ①' 结尾提示标记 fixed
+
+`fixed` 只决定服务端在输出末尾追加哪些提示语，不参与检索，和 `filters.banks` 无关。
+
+- **`bank`**：用户提及了银行（如"我是工行卡""浦发有什么优惠"）→ `true`，否则 `false`。
+- **`cardBank`**：用户提及了具体卡产品（如"浦发 Priceless 卡""平安车主卡"）→ `true`，否则 `false`。提及卡产品时 `bank` 填 `true` 或 `false` 都可以，服务端都会带上银行相关提示。
+- **`cardBankName`**：用户提及卡产品、并能判断出它所属的银行时，填银行**简称**，不带"银行"二字（如 `浦发`、`平安`、`农业`、`工商`）；判断不出就传空串，不猜测，也不从 `filters.banks` 推导。
+
+多轮对话时 `fixed` 按本轮合并后的完整条件判断（沿用的银行、卡产品同样算提及）。用户什么都没提时传 `{"bank":false,"cardBank":false,"cardBankName":""}` 或不传。
+
 ## ② 判定主题（命中即停）
 
 **默认走标签，查询词是例外。**
@@ -102,13 +112,16 @@
 
 ## ④ 请求 JSON
 
-`searchInfo` / `intentTags` 二选一，不同时出现；无主题时 `intentTags` 为空数组、不带 `searchInfo`。结构示例：
+`searchInfo` / `intentTags` 二选一，不同时出现；无主题时 `intentTags` 为空数组、不带 `searchInfo`。`fixed` 按上文①'填写。结构示例：
 
 ```json
-{"searchInfo":"星巴克","filters":{"regions":["香港"]}}
+{"searchInfo":"星巴克","filters":{"regions":["香港"]},"fixed":{"bank":false,"cardBank":false,"cardBankName":""}}
 ```
 ```json
-{"intentTags":[{"tagName":"温泉度假","matchScore":85},{"tagName":"亲子","matchScore":55}],"filters":{"banks":["ABC"],"regions":["香港"],"timeRange":{"start":"2026-10-01","end":"2026-12-31"}}}
+{"intentTags":[{"tagName":"温泉度假","matchScore":85},{"tagName":"亲子","matchScore":55}],"filters":{"banks":["ABC"],"regions":["香港"],"timeRange":{"start":"2026-10-01","end":"2026-12-31"}},"fixed":{"bank":true,"cardBank":false,"cardBankName":""}}
+```
+```json
+{"intentTags":[{"tagName":"机场贵宾厅","matchScore":80}],"filters":{"banks":["SPDB"]},"fixed":{"bank":true,"cardBank":true,"cardBankName":"浦发"}}
 ```
 ```json
 {"intentTags":[],"filters":{"regions":["香港"]}}

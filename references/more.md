@@ -7,7 +7,7 @@
 ## 流程
 
 1. 从会话取 `QueryCacheId` 和当前页号，目标页 = 当前页号 + 1。会话里没有 `QueryCacheId` 也照常调用，`queryCacheId` 传空串，其余照常。
-2. 带上首次全部条件：查询场景带原来的 `searchInfo` 或 `intentTags` 和 `filters`，推荐场景带 `baseOfferId`；用不到的字段传空。不能只传 `queryCacheId` 和 `page`。
+2. 带上首次全部条件：查询场景带原来的 `searchInfo` 或 `intentTags`、`filters` 和 `fixed`（与首次 query 相同，见 `query.md` ①'），推荐场景带 `baseOfferId`；用不到的字段传空。不能只传 `queryCacheId` 和 `page`。
 3. 按 `SKILL.md` §4 调 `call more --data '<含 queryCacheId/page/原始条件的 JSON>'`，按 §5 原样展示输出。
 4. 更新会话状态，只看输出末尾有没有 `QueryCacheId:xxx` 行：
 
@@ -20,7 +20,7 @@
 请求 JSON 示例：
 
 ```json
-{"queryCacheId":"cache_123","page":2,"intentTags":[{"tagName":"温泉度假","matchScore":85}],"filters":{"regions":["香港"]},"baseOfferId":""}
+{"queryCacheId":"cache_123","page":2,"intentTags":[{"tagName":"温泉度假","matchScore":85}],"filters":{"regions":["香港"]},"fixed":{"bank":false,"cardBank":false,"cardBankName":""},"baseOfferId":""}
 ```
 
 ## 约束
