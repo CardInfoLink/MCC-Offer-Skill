@@ -1,0 +1,2 @@
+# Shell 脚本必须是 LF，否则在 macOS/Linux 上执行报错（\r 被当作命令内容）
+*.sh text eol=lf
