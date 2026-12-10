@@ -76,10 +76,19 @@ AUTHOR=$(fm_value author "$SKILL_MD")
 HOMEPAGE=$(fm_value homepage "$SKILL_MD")
 CATEGORY=$(fm_value category "$SKILL_MD")
 SLUG=$(fm_value slug "$SKILL_MD")
+DISPLAY_NAME_EN=$(fm_value display_name_en "$SKILL_MD")
+DESCRIPTION_ZH=$(fm_value description_zh "$SKILL_MD")
+DESCRIPTION_EN=$(fm_value description_en "$SKILL_MD")
 
 [ -n "$NAME_ID" ] || fail "MISSING_name"
 [ -n "$VERSION" ] || fail "MISSING_version"
 [ -n "$DESCRIPTION" ] || fail "MISSING_description"
+# WorkBuddy 技能市场元数据全部必填
+[ -n "$DISPLAY_NAME" ] || fail "MISSING_display_name"
+[ -n "$DISPLAY_NAME_EN" ] || fail "MISSING_display_name_en"
+[ -n "$DESCRIPTION_ZH" ] || fail "MISSING_description_zh"
+[ -n "$DESCRIPTION_EN" ] || fail "MISSING_description_en"
+[ -n "$AUTHOR" ] || fail "MISSING_author"
 
 [ -n "$SLUG" ] || SLUG="$NAME_ID"
 [ -n "$DISPLAY_NAME" ] || DISPLAY_NAME="$NAME_ID"
@@ -333,12 +342,15 @@ for PLATFORM in workbuddy doubaowork; do
     # WorkBuddy：做 frontmatter 映射
     {
       printf '%s\n' '---'
+      # WorkBuddy 技能市场元数据：字段与顺序按市场要求
       printf '%s\n' "name: ${SLUG}"
-      printf '%s\n' "display_name: ${DISPLAY_NAME}"
-      printf '%s\n' "description: ${DESCRIPTION}"
-      printf '%s\n' "category: ${CATEGORY}"
+      printf '%s\n' "display_name: \"${E_DISPLAY}\""
+      printf '%s\n' "display_name_en: \"$(json_escape "$DISPLAY_NAME_EN")\""
+      printf '%s\n' "description: \"${E_DESC}\""
+      printf '%s\n' "description_zh: \"$(json_escape "$DESCRIPTION_ZH")\""
+      printf '%s\n' "description_en: \"$(json_escape "$DESCRIPTION_EN")\""
       printf '%s\n' "version: ${VERSION}"
-      printf '%s\n' "author: ${AUTHOR}"
+      printf '%s\n' "author: \"${E_AUTHOR}\""
       printf '%s\n' '---'
       fm_body "$SKILL_MD"
     } > "$OUT_SKILL"

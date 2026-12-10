@@ -84,6 +84,9 @@ $Author = Extract-FrontmatterValue 'author' $SkillMdPath
 $Homepage = Extract-FrontmatterValue 'homepage' $SkillMdPath
 $Category = Extract-FrontmatterValue 'category' $SkillMdPath
 $Slug = Extract-FrontmatterValue 'slug' $SkillMdPath
+$DisplayNameEn = Extract-FrontmatterValue 'display_name_en' $SkillMdPath
+$DescriptionZh = Extract-FrontmatterValue 'description_zh' $SkillMdPath
+$DescriptionEn = Extract-FrontmatterValue 'description_en' $SkillMdPath
 
 # 使用 NameId 作为 slug（如果没有明确提供）
 if (-not $Slug) {
@@ -98,6 +101,16 @@ if (-not $DisplayName) {
 if (-not $NameId) { Fail 'MISSING_name' }
 if (-not $Version) { Fail 'MISSING_version' }
 if (-not $Description) { Fail 'MISSING_description' }
+# WorkBuddy 技能市场元数据全部必填
+foreach ($pair in @(@('display_name', $DisplayName), @('display_name_en', $DisplayNameEn), @('description_zh', $DescriptionZh),
+                    @('description_en', $DescriptionEn), @('author', $Author))) {
+    if (-not $pair[1]) { Fail ("MISSING_" + $pair[0]) }
+}
+
+# YAML 双引号字符串（转义反斜杠和双引号），保证描述里的冒号、引号不破坏 frontmatter
+function YamlQuote([string]$Value) {
+    return '"' + ($Value -replace '\\', '\\' -replace '"', '\"') + '"'
+}
 
 $licenseVal = if ($License) { $License } else { "MIT" }
 
@@ -281,16 +294,19 @@ foreach ($platform in @('workbuddy', 'doubaowork')) {
             ""
         }
 
-        $skillFrontmatter = @"
----
-name: $Slug
-display_name: $DisplayName
-description: $Description
-category: $Category
-version: $Version
-author: $Author
----
-"@
+        # WorkBuddy 技能市场元数据：字段与顺序按市场要求
+        $skillFrontmatter = (@(
+            '---',
+            "name: $Slug",
+            "display_name: $(YamlQuote $DisplayName)",
+            "display_name_en: $(YamlQuote $DisplayNameEn)",
+            "description: $(YamlQuote $Description)",
+            "description_zh: $(YamlQuote $DescriptionZh)",
+            "description_en: $(YamlQuote $DescriptionEn)",
+            "version: $Version",
+            "author: $(YamlQuote $Author)",
+            '---'
+        ) -join "`n") + "`n"
 
         $skillMdContent = $skillFrontmatter + $body
     } else {
@@ -321,6 +337,8 @@ Write-Host ""
 Write-Host "SUMMARY:"
 Write-Host ("NAME_ID=" + $NameId)
 Write-Host ("DISPLAY_NAME=" + $DisplayName)
+Write-Host ("DISPLAY_NAME_EN=" + $DisplayNameEn)
+Write-Host ("AUTHOR=" + $Author)
 Write-Host ("VERSION=" + $Version)
 Write-Host ("SLUG=" + $Slug)
 Write-Host ("CATEGORY=" + $Category)
