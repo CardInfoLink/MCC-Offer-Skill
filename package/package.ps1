@@ -115,6 +115,9 @@ function YamlQuote([string]$Value) {
 
 $licenseVal = if ($License) { $License } else { "MIT" }
 
+$Icon = Extract-FrontmatterValue 'icon' $SkillMdPath
+$PrivacyPolicyUrl = Extract-FrontmatterValue 'privacyPolicyUrl' $SkillMdPath
+
 # 自动更新 .claude-plugin 目录
 $claudePluginDir = Join-Path $SourceRoot '.claude-plugin'
 if (Test-Path -LiteralPath $claudePluginDir) {
@@ -244,6 +247,12 @@ foreach ($platform in @('workbuddy', 'doubaowork')) {
     Copy-Item -LiteralPath (Join-Path $SourceRoot 'scripts') -Destination (Join-Path $TargetDir 'scripts') -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $SourceRoot 'references') -Destination (Join-Path $TargetDir 'references') -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $SourceRoot 'SKILL.md') -Destination (Join-Path $TargetDir 'SKILL.md') -Force
+    # 豆包：icon 等资源放在 assets，需随包交付
+    if ($platform -eq 'doubaowork') {
+        Copy-Item -LiteralPath (Join-Path $SourceRoot 'assets') -Destination (Join-Path $TargetDir 'assets') -Recurse -Force
+        # assets/README.md 只是源仓库的目录说明，不随包交付
+        Remove-Item -LiteralPath (Join-Path $TargetDir 'assets\README.md') -Force -ErrorAction SilentlyContinue
+    }
 
     # ===== 出厂化 client.conf（联调会改写源目录里的这个文件，不能带进安装包）=====
     $confDst = Join-Path $TargetDir 'scripts\client.conf'
@@ -275,27 +284,27 @@ foreach ($platform in @('workbuddy', 'doubaowork')) {
     }
 
     # ===== SKILL.md 处理 =====
-    if ($platform -eq 'workbuddy') {
-        # WorkBuddy：做 frontmatter 映射
-        $skillContent = Get-Content -LiteralPath $SkillMdPath -Raw -Encoding UTF8
-        $lines = $skillContent -split "`n"
-        $fmCount = 0
-        $bodyStartIdx = 0
-        for ($i = 0; $i -lt $lines.Count; $i++) {
-            if ($lines[$i] -match '^\s*---\s*$') {
-                $fmCount++
-                if ($fmCount -eq 2) {
-                    $bodyStartIdx = $i + 1
-                    break
-                }
+    $skillContent = Get-Content -LiteralPath $SkillMdPath -Raw -Encoding UTF8
+    $lines = $skillContent -split "`n"
+    $fmCount = 0
+    $bodyStartIdx = 0
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match '^\s*---\s*$') {
+            $fmCount++
+            if ($fmCount -eq 2) {
+                $bodyStartIdx = $i + 1
+                break
             }
         }
-        $body = if ($bodyStartIdx -gt 0 -and $bodyStartIdx -lt $lines.Count) {
-            ($lines[$bodyStartIdx..($lines.Count-1)] -join "`n")
-        } else {
-            ""
-        }
+    }
+    $body = if ($bodyStartIdx -gt 0 -and $bodyStartIdx -lt $lines.Count) {
+        ($lines[$bodyStartIdx..($lines.Count-1)] -join "`n")
+    } else {
+        ""
+    }
 
+    if ($platform -eq 'workbuddy') {
+        # WorkBuddy：做 frontmatter 映射
         # WorkBuddy 技能市场元数据：字段与顺序按市场要求
         $skillFrontmatter = (@(
             '---',
@@ -312,8 +321,19 @@ foreach ($platform in @('workbuddy', 'doubaowork')) {
 
         $skillMdContent = $skillFrontmatter + $body
     } else {
-        # DouBaoWork：SKILL.md 保持原始，直接复制
-        $skillMdContent = Get-Content -LiteralPath $SkillMdPath -Raw -Encoding UTF8
+        # DouBaoWork：按《技能开发规范》只保留 name / description / metadata(display_name, icon, privacyPolicyUrl)，正文原样保留并统一 LF
+        $skillFrontmatter = (@(
+            '---',
+            "name: $Slug",
+            "description: $(YamlQuote $Description)",
+            'metadata:',
+            "  display_name: $(YamlQuote $DisplayName)",
+            "  icon: $(YamlQuote $Icon)",
+            "  privacyPolicyUrl: $(YamlQuote $PrivacyPolicyUrl)",
+            '---'
+        ) -join "`n") + "`n"
+
+        $skillMdContent = $skillFrontmatter + ($body -replace "`r`n", "`n" -replace "`r", "`n")
     }
 
     $skillMdDst = Join-Path $TargetDir 'SKILL.md'
@@ -328,7 +348,9 @@ foreach ($platform in @('workbuddy', 'doubaowork')) {
     if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }
     $baseLen = (Get-Item -LiteralPath $TargetDir).FullName.TrimEnd('\').Length + 1
     $zipFiles = @()
-    foreach ($top in @('scripts', 'references')) {
+    $zipTops = @('scripts', 'references')
+    if ($platform -eq 'doubaowork') { $zipTops += 'assets' }
+    foreach ($top in $zipTops) {
         $zipFiles += @(Get-ChildItem -LiteralPath (Join-Path $TargetDir $top) -Recurse -File -Force | Sort-Object FullName)
     }
     $zipFiles += @(Get-Item -LiteralPath (Join-Path $TargetDir 'SKILL.md'))

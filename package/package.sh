@@ -90,6 +90,9 @@ DESCRIPTION_EN=$(fm_value description_en "$SKILL_MD")
 [ -n "$DESCRIPTION_EN" ] || fail "MISSING_description_en"
 [ -n "$AUTHOR" ] || fail "MISSING_author"
 
+ICON=$(fm_value icon "$SKILL_MD")
+PRIVACY_POLICY_URL=$(fm_value privacyPolicyUrl "$SKILL_MD")
+
 [ -n "$SLUG" ] || SLUG="$NAME_ID"
 [ -n "$DISPLAY_NAME" ] || DISPLAY_NAME="$NAME_ID"
 [ -n "$LICENSE_VAL" ] || LICENSE_VAL="MIT"
@@ -257,23 +260,26 @@ else
   fail "no_zip_tool_found(install_zip_or_python)"
 fi
 
+# 用法：make_zip 输出zip 条目...（条目为目录或文件，相对当前目录）
 make_zip() {
+  _out=$1
+  shift
   case "$ZIP_TOOL" in
     zip)
-      zip -r -q -X "$1" scripts references SKILL.md
+      zip -r -q -X "$_out" "$@"
       ;;
     bsdtar)
-      tar -a -c -f "$1" scripts references SKILL.md
+      tar -a -c -f "$_out" "$@"
       ;;
     wintar)
-      /c/Windows/System32/tar.exe -a -c -f "$1" scripts references SKILL.md
+      /c/Windows/System32/tar.exe -a -c -f "$_out" "$@"
       ;;
     python3|python)
-      "$ZIP_TOOL" - "$1" <<'PYEOF'
+      "$ZIP_TOOL" - "$_out" "$@" <<'PYEOF'
 import os, sys, zipfile
 out = sys.argv[1]
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
-    for top in ("scripts", "references", "SKILL.md"):
+    for top in sys.argv[2:]:
         if os.path.isdir(top):
             for root, _dirs, files in os.walk(top):
                 for name in sorted(files):
@@ -303,6 +309,13 @@ for PLATFORM in workbuddy doubaowork; do
   [ -d "${SOURCE_ROOT}/references" ] || fail "MISSING_references_dir"
   cp -R "${SOURCE_ROOT}/scripts" "${TARGET_DIR}/scripts"
   cp -R "${SOURCE_ROOT}/references" "${TARGET_DIR}/references"
+  # 豆包：icon 等资源放在 assets，需随包交付
+  if [ "$PLATFORM" = "doubaowork" ]; then
+    [ -d "${SOURCE_ROOT}/assets" ] || fail "MISSING_assets_dir"
+    cp -R "${SOURCE_ROOT}/assets" "${TARGET_DIR}/assets"
+    # assets/README.md 只是源仓库的目录说明，不随包交付
+    rm -f "${TARGET_DIR}/assets/README.md"
+  fi
 
   # ===== 出厂化 client.conf（联调会改写源目录里的这个文件，不能带进安装包）=====
   CONF="${TARGET_DIR}/scripts/client.conf"
@@ -355,14 +368,27 @@ for PLATFORM in workbuddy doubaowork; do
       fm_body "$SKILL_MD"
     } > "$OUT_SKILL"
   else
-    # DouBaoWork：SKILL.md 保持原始内容，仅统一为 LF
-    tr -d '\r' < "$SKILL_MD" > "$OUT_SKILL"
+    # DouBaoWork：按《技能开发规范》只保留 name / description / metadata(display_name, icon, privacyPolicyUrl)，正文原样保留
+    {
+      printf '%s\n' '---'
+      printf '%s\n' "name: ${SLUG}"
+      printf '%s\n' "description: \"${E_DESC}\""
+      printf '%s\n' 'metadata:'
+      printf '%s\n' "  display_name: \"${E_DISPLAY}\""
+      printf '%s\n' "  icon: \"$(json_escape "$ICON")\""
+      printf '%s\n' "  privacyPolicyUrl: \"$(json_escape "$PRIVACY_POLICY_URL")\""
+      printf '%s\n' '---'
+      fm_body "$SKILL_MD"
+    } > "$OUT_SKILL"
   fi
 
   # ===== 打包生产 ZIP（平铺：scripts / references / SKILL.md，路径使用正斜杠）=====
+  ZIP_ITEMS="scripts references SKILL.md"
+  [ "$PLATFORM" = "doubaowork" ] && ZIP_ITEMS="scripts references assets SKILL.md"
   (
     cd "$TARGET_DIR"
-    make_zip "$ZIP_PATH"
+    # shellcheck disable=SC2086
+    make_zip "$ZIP_PATH" $ZIP_ITEMS
   )
 
   case "$PLATFORM" in
