@@ -1,6 +1,7 @@
 ﻿param()
 
 $ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
 $SourceRoot = Split-Path -Parent $PSScriptRoot
 $PackageDir = Join-Path $SourceRoot 'dist'
 
@@ -229,12 +230,13 @@ WriteUtf8File (Join-Path $cursorPluginDir 'marketplace.json') $cursorMarketplace
 
 # 从源复制 2 个生产目录：workbuddy、doubaowork
 foreach ($platform in @('workbuddy', 'doubaowork')) {
-    $DirName = "mcc-offer-skill-$platform"
-    $TargetDir = Join-Path $PackageDir $DirName
+    # 新布局：dist\{平台}\mcc-offer-skill 与 dist\{平台}\mcc-offer-skill.zip
+    $PlatformDir = Join-Path $PackageDir $platform
+    $TargetDir = Join-Path $PlatformDir 'mcc-offer-skill'
     
-    # 清空旧目录（完全删除并重建）
-    if (Test-Path -LiteralPath $TargetDir) {
-        Remove-Item -LiteralPath $TargetDir -Recurse -Force
+    # 清空旧平台目录（完全删除并重建）
+    if (Test-Path -LiteralPath $PlatformDir) {
+        Remove-Item -LiteralPath $PlatformDir -Recurse -Force
     }
     $null = New-Item -ItemType Directory -Path $TargetDir -Force
 
@@ -318,15 +320,27 @@ foreach ($platform in @('workbuddy', 'doubaowork')) {
     WriteUtf8File $skillMdDst $skillMdContent
 
     # ===== 打包生产 ZIP =====
-    $ZipFileName = "mcc-offer-skill-$platform.zip"
-    $ZipPath = Join-Path $PackageDir $ZipFileName
+    $ZipFileName = "$platform/mcc-offer-skill.zip"
+    $ZipPath = Join-Path $PlatformDir 'mcc-offer-skill.zip'
 
-    # 从 TargetDir 直接压缩（用相对路径避免嵌套）
-    Push-Location $TargetDir
+    # 不用 Compress-Archive：Windows PowerShell 5.1 会把条目路径写成反斜杠，不符合 zip 规范。
+    # 这里用 System.IO.Compression 逐文件写入，条目名相对 TargetDir 且显式使用正斜杠。
+    if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }
+    $baseLen = (Get-Item -LiteralPath $TargetDir).FullName.TrimEnd('\').Length + 1
+    $zipFiles = @()
+    foreach ($top in @('scripts', 'references')) {
+        $zipFiles += @(Get-ChildItem -LiteralPath (Join-Path $TargetDir $top) -Recurse -File -Force | Sort-Object FullName)
+    }
+    $zipFiles += @(Get-Item -LiteralPath (Join-Path $TargetDir 'SKILL.md'))
+
+    $zip = [System.IO.Compression.ZipFile]::Open($ZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
     try {
-        Compress-Archive -Path "scripts", "references", "SKILL.md" -DestinationPath $ZipPath -Force
+        foreach ($f in $zipFiles) {
+            $entryName = $f.FullName.Substring($baseLen).Replace('\', '/')
+            $null = [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $entryName, [System.IO.Compression.CompressionLevel]::Optimal)
+        }
     } finally {
-        Pop-Location
+        $zip.Dispose()
     }
 
     $PlatformLabel = if ($platform -eq 'workbuddy') { "WorkBuddy" } else { "DouBaoWork" }
@@ -342,10 +356,10 @@ Write-Host ("AUTHOR=" + $Author)
 Write-Host ("VERSION=" + $Version)
 Write-Host ("SLUG=" + $Slug)
 Write-Host ("CATEGORY=" + $Category)
-Write-Host ("WORKBUDDY_PRODUCTION_DIR=" + (Join-Path $PackageDir "mcc-offer-skill-workbuddy"))
-Write-Host ("WORKBUDDY_PRODUCTION_ZIP=" + (Join-Path $PackageDir "mcc-offer-skill-workbuddy.zip"))
-Write-Host ("DOUBAOWORK_PRODUCTION_DIR=" + (Join-Path $PackageDir "mcc-offer-skill-doubaowork"))
-Write-Host ("DOUBAOWORK_PRODUCTION_ZIP=" + (Join-Path $PackageDir "mcc-offer-skill-doubaowork.zip"))
+Write-Host ("WORKBUDDY_PRODUCTION_DIR=" + (Join-Path $PackageDir "workbuddy\mcc-offer-skill"))
+Write-Host ("WORKBUDDY_PRODUCTION_ZIP=" + (Join-Path $PackageDir "workbuddy\mcc-offer-skill.zip"))
+Write-Host ("DOUBAOWORK_PRODUCTION_DIR=" + (Join-Path $PackageDir "doubaowork\mcc-offer-skill"))
+Write-Host ("DOUBAOWORK_PRODUCTION_ZIP=" + (Join-Path $PackageDir "doubaowork\mcc-offer-skill.zip"))
 Write-Host ("CLAUDE_PLUGIN=" + $claudePluginDir)
 Write-Host ("CURSOR_PLUGIN=" + $cursorPluginDir)
 Write-Host "PACKAGE=SUCCESS"

@@ -2,7 +2,7 @@
 # MCC-Offer-Skill 打包脚本（POSIX sh，macOS / Linux / Git Bash 可用）
 # 行为与 package/package.ps1 保持一致：
 #   1. 按 SKILL.md 重新生成 .claude-plugin / .cursor-plugin
-#   2. 生成 dist/mcc-offer-skill-workbuddy、dist/mcc-offer-skill-doubaowork 及对应 zip
+#   2. 生成 dist/{workbuddy,doubaowork}/mcc-offer-skill 及 dist/{workbuddy,doubaowork}/mcc-offer-skill.zip
 #   3. 出厂化 client.conf、清理 scripts/data 运行时文件、强制 .sh 为 LF
 # 用法：sh package/package.sh
 
@@ -289,13 +289,13 @@ PYEOF
 mkdir -p "$PACKAGE_DIR"
 
 for PLATFORM in workbuddy doubaowork; do
-  DIR_NAME="mcc-offer-skill-${PLATFORM}"
-  TARGET_DIR="${PACKAGE_DIR}/${DIR_NAME}"
-  ZIP_PATH="${PACKAGE_DIR}/${DIR_NAME}.zip"
+  # 新布局：PACKAGE_DIR/{平台}/mcc-offer-skill 与 PACKAGE_DIR/{平台}/mcc-offer-skill.zip
+  PLATFORM_DIR="${PACKAGE_DIR}/${PLATFORM}"
+  TARGET_DIR="${PLATFORM_DIR}/mcc-offer-skill"
+  ZIP_PATH="${PLATFORM_DIR}/mcc-offer-skill.zip"
 
-  # 清空旧目录和旧 zip，避免混入残留文件
-  rm -rf "$TARGET_DIR"
-  rm -f "$ZIP_PATH"
+  # 清空旧平台目录（含旧目录和旧 zip），避免混入残留文件
+  rm -rf "${PLATFORM_DIR:?}"
   mkdir -p "$TARGET_DIR"
 
   # 复制生产文件：scripts、references、SKILL.md
@@ -369,7 +369,7 @@ for PLATFORM in workbuddy doubaowork; do
     workbuddy) LABEL="WorkBuddy" ;;
     *) LABEL="DouBaoWork" ;;
   esac
-  printf '%s\n' "${LABEL} PRODUCTION PACKAGE: ${DIR_NAME}.zip"
+  printf '%s\n' "${LABEL} PRODUCTION PACKAGE: ${PLATFORM}/mcc-offer-skill.zip"
 done
 
 printf '\n'
@@ -379,10 +379,10 @@ printf '%s\n' "DISPLAY_NAME=${DISPLAY_NAME}"
 printf '%s\n' "VERSION=${VERSION}"
 printf '%s\n' "SLUG=${SLUG}"
 printf '%s\n' "CATEGORY=${CATEGORY}"
-printf '%s\n' "WORKBUDDY_PRODUCTION_DIR=${PACKAGE_DIR}/mcc-offer-skill-workbuddy"
-printf '%s\n' "WORKBUDDY_PRODUCTION_ZIP=${PACKAGE_DIR}/mcc-offer-skill-workbuddy.zip"
-printf '%s\n' "DOUBAOWORK_PRODUCTION_DIR=${PACKAGE_DIR}/mcc-offer-skill-doubaowork"
-printf '%s\n' "DOUBAOWORK_PRODUCTION_ZIP=${PACKAGE_DIR}/mcc-offer-skill-doubaowork.zip"
+printf '%s\n' "WORKBUDDY_PRODUCTION_DIR=${PACKAGE_DIR}/workbuddy/mcc-offer-skill"
+printf '%s\n' "WORKBUDDY_PRODUCTION_ZIP=${PACKAGE_DIR}/workbuddy/mcc-offer-skill.zip"
+printf '%s\n' "DOUBAOWORK_PRODUCTION_DIR=${PACKAGE_DIR}/doubaowork/mcc-offer-skill"
+printf '%s\n' "DOUBAOWORK_PRODUCTION_ZIP=${PACKAGE_DIR}/doubaowork/mcc-offer-skill.zip"
 printf '%s\n' "CLAUDE_PLUGIN=${CLAUDE_DIR}"
 printf '%s\n' "CURSOR_PLUGIN=${CURSOR_DIR}"
 printf '%s\n' "PACKAGE=SUCCESS"

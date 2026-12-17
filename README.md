@@ -56,8 +56,8 @@ https://github.com/CardInfoLink/MCC-Offer-Skill
 
 使用对应的安装包导入：
 
-- WorkBuddy：`mcc-offer-skill-workbuddy.zip`
-- DouBaoWork：`mcc-offer-skill-doubaowork.zip`
+- WorkBuddy：`workbuddy/mcc-offer-skill.zip`
+- DouBaoWork：`doubaowork/mcc-offer-skill.zip`
 
 
 
