@@ -84,16 +84,12 @@ $License = Extract-FrontmatterValue 'license' $SkillMdPath
 $Author = Extract-FrontmatterValue 'author' $SkillMdPath
 $Homepage = Extract-FrontmatterValue 'homepage' $SkillMdPath
 $Category = Extract-FrontmatterValue 'category' $SkillMdPath
-$Slug = Extract-FrontmatterValue 'slug' $SkillMdPath
 $DisplayNameEn = Extract-FrontmatterValue 'display_name_en' $SkillMdPath
-$DescriptionZh = Extract-FrontmatterValue 'description_zh' $SkillMdPath
 $DescriptionEn = Extract-FrontmatterValue 'description_en' $SkillMdPath
-$Summary = $Description  # SkillHub 的 summary 与 description 相同
-
-# 使用 NameId 作为 slug（如果没有明确提供）
-if (-not $Slug) {
-    $Slug = $NameId
-}
+# 以下字段由源数据派生，源 SKILL.md 不再重复登记
+$Slug = $NameId                # slug = name（ClawHub 要求 name 与目录名一致）
+$DescriptionZh = $Description  # WorkBuddy 的 description_zh 与 description 相同
+$Summary = $Description        # SkillHub 的 summary 与 description 相同
 
 # DisplayName 作为最终的显示名称（若未提供则用 NameId）
 if (-not $DisplayName) {
@@ -232,8 +228,8 @@ $cursorMarketplaceJsonStr = $cursorMarketplaceObj | ConvertTo-Json -Depth 10
 $cursorMarketplaceJsonStr = FormatJsonWith2Spaces $cursorMarketplaceJsonStr
 WriteUtf8File (Join-Path $cursorPluginDir 'marketplace.json') $cursorMarketplaceJsonStr
 
-# 从源复制 2 个生产目录：workbuddy、doubaowork
-foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping', 'skillhub')) {
+# 从源复制 5 个生产目录：workbuddy、doubaowork、xiaping、skillhub、clawhub
+foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping', 'skillhub', 'clawhub')) {
     # 新布局：dist\{平台}\mcc-offer-skill 与 dist\{平台}\mcc-offer-skill.zip
     $PlatformDir = Join-Path $PackageDir $platform
     $TargetDir = Join-Path $PlatformDir 'mcc-offer-skill'
@@ -248,7 +244,7 @@ foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping', 'skillhub')) {
     Copy-Item -LiteralPath (Join-Path $SourceRoot 'scripts') -Destination (Join-Path $TargetDir 'scripts') -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $SourceRoot 'references') -Destination (Join-Path $TargetDir 'references') -Recurse -Force
     # 虾评的 skill.md 由下方直接生成（小写文件名），不复制基础 SKILL.md
-    if ($platform -ne 'xiaping' -and $platform -ne 'skillhub') {
+    if ($platform -ne 'xiaping' -and $platform -ne 'skillhub' -and $platform -ne 'clawhub') {
         Copy-Item -LiteralPath (Join-Path $SourceRoot 'SKILL.md') -Destination (Join-Path $TargetDir 'SKILL.md') -Force
     }
     # 豆包：icon 等资源放在 assets，需随包交付
@@ -350,6 +346,24 @@ foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping', 'skillhub')) {
         ) -join "`n") + "`n"
 
         $skillMdContent = $skillFrontmatter + ($body -replace "`r`n", "`n" -replace "`r", "`n")
+    } elseif ($platform -eq 'clawhub') {
+        # ClawHub：name / description / version + metadata.openclaw 运行依赖声明；
+        # 平台强制 MIT-0，不写 license；slug、显示名、分类在平台提交时填写。正文原样保留并统一 LF
+        $skillFrontmatter = (@(
+            '---',
+            "name: $Slug",
+            "description: $(YamlQuote $Description)",
+            "version: $(YamlQuote $Version)",
+            'metadata:',
+            '  openclaw:',
+            '    requires:',
+            '      bins: [curl]',
+            '      anyBins: [sh, powershell, pwsh]',
+            "    homepage: $Homepage",
+            '---'
+        ) -join "`n") + "`n"
+
+        $skillMdContent = $skillFrontmatter + ($body -replace "`r`n", "`n" -replace "`r", "`n")
     } else {
         # DouBaoWork：按《技能开发规范》只保留 name / description / metadata(display_name, icon, privacyPolicyUrl)，正文原样保留并统一 LF
         $skillFrontmatter = (@(
@@ -396,7 +410,7 @@ foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping', 'skillhub')) {
         $zip.Dispose()
     }
 
-    $PlatformLabel = switch ($platform) { 'workbuddy' { "WorkBuddy" } 'xiaping' { "XiaPing" } 'skillhub' { "SkillHub" } default { "DouBaoWork" } }
+    $PlatformLabel = switch ($platform) { 'workbuddy' { "WorkBuddy" } 'xiaping' { "XiaPing" } 'skillhub' { "SkillHub" } 'clawhub' { "ClawHub" } default { "DouBaoWork" } }
     Write-Host "$PlatformLabel PRODUCTION PACKAGE: $ZipFileName"
 }
 
@@ -417,6 +431,8 @@ Write-Host ("XIAPING_PRODUCTION_DIR=" + (Join-Path $PackageDir "xiaping\mcc-offe
 Write-Host ("XIAPING_PRODUCTION_ZIP=" + (Join-Path $PackageDir "xiaping\mcc-offer-skill.zip"))
 Write-Host ("SKILLHUB_PRODUCTION_DIR=" + (Join-Path $PackageDir "skillhub\mcc-offer-skill"))
 Write-Host ("SKILLHUB_PRODUCTION_ZIP=" + (Join-Path $PackageDir "skillhub\mcc-offer-skill.zip"))
+Write-Host ("CLAWHUB_PRODUCTION_DIR=" + (Join-Path $PackageDir "clawhub\mcc-offer-skill"))
+Write-Host ("CLAWHUB_PRODUCTION_ZIP=" + (Join-Path $PackageDir "clawhub\mcc-offer-skill.zip"))
 Write-Host ("CLAUDE_PLUGIN=" + $claudePluginDir)
 Write-Host ("CURSOR_PLUGIN=" + $cursorPluginDir)
 Write-Host "PACKAGE=SUCCESS"

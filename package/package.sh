@@ -2,7 +2,7 @@
 # MCC-Offer-Skill 打包脚本（POSIX sh，macOS / Linux / Git Bash 可用）
 # 行为与 package/package.ps1 保持一致：
 #   1. 按 SKILL.md 重新生成 .claude-plugin / .cursor-plugin
-#   2. 生成 dist/{workbuddy,doubaowork,xiaping,skillhub}/mcc-offer-skill 及 dist/{workbuddy,doubaowork,xiaping,skillhub}/mcc-offer-skill.zip
+#   2. 生成 dist/{workbuddy,doubaowork,xiaping,skillhub,clawhub}/mcc-offer-skill 及同目录下的 mcc-offer-skill.zip
 #   3. 出厂化 client.txt、清理 scripts/data 运行时文件、强制 .sh 为 LF
 # 用法：sh package/package.sh
 
@@ -75,11 +75,12 @@ LICENSE_VAL=$(fm_value license "$SKILL_MD")
 AUTHOR=$(fm_value author "$SKILL_MD")
 HOMEPAGE=$(fm_value homepage "$SKILL_MD")
 CATEGORY=$(fm_value category "$SKILL_MD")
-SLUG=$(fm_value slug "$SKILL_MD")
 DISPLAY_NAME_EN=$(fm_value display_name_en "$SKILL_MD")
-DESCRIPTION_ZH=$(fm_value description_zh "$SKILL_MD")
 DESCRIPTION_EN=$(fm_value description_en "$SKILL_MD")
-SUMMARY="$DESCRIPTION"  # SkillHub 的 summary 与 description 相同
+# 以下字段由源数据派生，源 SKILL.md 不再重复登记
+SLUG="$NAME_ID"                # slug = name（ClawHub 要求 name 与目录名一致）
+DESCRIPTION_ZH="$DESCRIPTION"  # WorkBuddy 的 description_zh 与 description 相同
+SUMMARY="$DESCRIPTION"         # SkillHub 的 summary 与 description 相同
 
 [ -n "$NAME_ID" ] || fail "MISSING_name"
 [ -n "$VERSION" ] || fail "MISSING_version"
@@ -94,7 +95,6 @@ SUMMARY="$DESCRIPTION"  # SkillHub 的 summary 与 description 相同
 ICON=$(fm_value icon "$SKILL_MD")
 PRIVACY_POLICY_URL=$(fm_value privacyPolicyUrl "$SKILL_MD")
 
-[ -n "$SLUG" ] || SLUG="$NAME_ID"
 [ -n "$DISPLAY_NAME" ] || DISPLAY_NAME="$NAME_ID"
 [ -n "$LICENSE_VAL" ] || LICENSE_VAL="MIT"
 
@@ -295,7 +295,7 @@ PYEOF
 
 mkdir -p "$PACKAGE_DIR"
 
-for PLATFORM in workbuddy doubaowork xiaping skillhub; do
+for PLATFORM in workbuddy doubaowork xiaping skillhub clawhub; do
   # 新布局：PACKAGE_DIR/{平台}/mcc-offer-skill 与 PACKAGE_DIR/{平台}/mcc-offer-skill.zip
   PLATFORM_DIR="${PACKAGE_DIR}/${PLATFORM}"
   TARGET_DIR="${PLATFORM_DIR}/mcc-offer-skill"
@@ -377,6 +377,23 @@ for PLATFORM in workbuddy doubaowork xiaping skillhub; do
       printf '%s\n' '---'
       fm_body "$SKILL_MD"
     } > "$OUT_SKILL"
+  elif [ "$PLATFORM" = "clawhub" ]; then
+    # ClawHub：name / description / version + metadata.openclaw 运行依赖声明；
+    # 平台强制 MIT-0，不写 license；slug、显示名、分类在平台提交时填写。正文原样保留
+    {
+      printf '%s\n' '---'
+      printf '%s\n' "name: ${SLUG}"
+      printf '%s\n' "description: \"${E_DESC}\""
+      printf '%s\n' "version: \"${E_VERSION}\""
+      printf '%s\n' 'metadata:'
+      printf '%s\n' '  openclaw:'
+      printf '%s\n' '    requires:'
+      printf '%s\n' '      bins: [curl]'
+      printf '%s\n' '      anyBins: [sh, powershell, pwsh]'
+      printf '%s\n' "    homepage: ${HOMEPAGE}"
+      printf '%s\n' '---'
+      fm_body "$SKILL_MD"
+    } > "$OUT_SKILL"
   elif [ "$PLATFORM" = "workbuddy" ]; then
     # WorkBuddy：做 frontmatter 映射
     {
@@ -422,6 +439,7 @@ for PLATFORM in workbuddy doubaowork xiaping skillhub; do
     workbuddy) LABEL="WorkBuddy" ;;
     xiaping) LABEL="XiaPing" ;;
     skillhub) LABEL="SkillHub" ;;
+    clawhub) LABEL="ClawHub" ;;
     *) LABEL="DouBaoWork" ;;
   esac
   printf '%s\n' "${LABEL} PRODUCTION PACKAGE: ${PLATFORM}/mcc-offer-skill.zip"
@@ -442,6 +460,8 @@ printf '%s\n' "XIAPING_PRODUCTION_DIR=${PACKAGE_DIR}/xiaping/mcc-offer-skill"
 printf '%s\n' "XIAPING_PRODUCTION_ZIP=${PACKAGE_DIR}/xiaping/mcc-offer-skill.zip"
 printf '%s\n' "SKILLHUB_PRODUCTION_DIR=${PACKAGE_DIR}/skillhub/mcc-offer-skill"
 printf '%s\n' "SKILLHUB_PRODUCTION_ZIP=${PACKAGE_DIR}/skillhub/mcc-offer-skill.zip"
+printf '%s\n' "CLAWHUB_PRODUCTION_DIR=${PACKAGE_DIR}/clawhub/mcc-offer-skill"
+printf '%s\n' "CLAWHUB_PRODUCTION_ZIP=${PACKAGE_DIR}/clawhub/mcc-offer-skill.zip"
 printf '%s\n' "CLAUDE_PLUGIN=${CLAUDE_DIR}"
 printf '%s\n' "CURSOR_PLUGIN=${CURSOR_DIR}"
 printf '%s\n' "PACKAGE=SUCCESS"
