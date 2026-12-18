@@ -34,30 +34,104 @@
 
 ## 安装
 
-### Claude Code
+| 区域 | 市场 | 状态 |
+|---|---|---|
+| 境内 | 💼 WorkBuddy | ✅ 已上架 |
+| 境内 | 🫘 豆包工作 | ⏳ 上架中 |
+| 境内 | ☁️ 千问办公 | ⏳ 上架中 |
+| 境内 | 🧩 SkillHub | ✅ 已上架 |
+| 境内 | 🦐 虾评 | 🧪 众测中 |
+| 境外 | 🦞 OpenClaw（ClawHub） | ✅ 已上架 |
+| 境外 | 📦 npm / npx（skills.sh） | ✅ 可安装 |
+| 境外 | ✳️ Claude Code | ✅ 可安装 |
+| 境外 | 🖱️ Cursor | ✅ 可安装 |
+| 境外 | 🗺️ SkillsMP | ✅ 已收录 |
+| 境外 | 🤯 LobeHub | ✅ 已上架 |
 
-在 Claude Code 的插件市场中添加本仓库，安装 `mcc-offer-skill` 即可。
+### 境内
 
-### Cursor
+#### 💼 WorkBuddy
 
-在 Cursor 的 Customize 中选择 **From GitHub Repository**，填入：
+在技能市场搜索 **万事达卡优惠助手**（已上架）。
+
+#### 🫘 豆包工作
+
+在技能市场搜索 **万事达卡优惠助手**（上架中）。
+
+#### ☁️ 千问办公
+
+在技能市场搜索 **万事达卡优惠助手**（上架中）。
+
+#### 🧩 SkillHub
+
+- 技能地址：https://skillhub.cn/skills/cil/mcc-offer-skill
+- 安装方式：对 Agent 说
 
 ```text
-https://github.com/CardInfoLink/MCC-Offer-Skill
+请根据 https://skillhub.cn/install/skillhub.md，安装 @cil/mcc-offer-skill。
 ```
 
-安装 `mcc-offer-skill` 后，在 `Customize → Skills` 中确认已启用。
+#### 🦐 虾评
 
-### OpenClaw
+- 技能地址：https://xiaping.coze.com/skill/3a2ff890-b55c-42ec-a469-3262407725db
+- 安装方式：众测中
 
-将本仓库作为 Skill 目录安装即可。
+### 境外
 
-### WorkBuddy / DouBaoWork
+#### 🦞 OpenClaw
 
-使用对应的安装包导入：
+- 技能地址：https://clawhub.ai/cardinfolink/skills/mcc-offer-skill
+- 安装方式：
 
-- WorkBuddy：`workbuddy/mcc-offer-skill.zip`
-- DouBaoWork：`doubaowork/mcc-offer-skill.zip`
+```sh
+openclaw skills install @cardinfolink/mcc-offer-skill
+```
+
+#### 📦 npm / npx
+
+- 技能地址：https://www.skills.sh/cardinfolink/mcc-offer-skill/mcc-offer-skill
+- 安装方式：
+
+```sh
+npx skills add https://github.com/cardinfolink/mcc-offer-skill --skill mcc-offer-skill
+```
+
+#### ✳️ Claude Code
+
+在 Claude Code 中依次执行：
+
+```text
+/plugin marketplace add https://github.com/CardInfoLink/MCC-Offer-Skill.git
+/plugin install mcc-offer-skill@mcc-offer-skill-marketplace
+```
+
+#### 🖱️ Cursor
+
+1. 打开 `Cursor > Customize > From GitHub Repository`，填入：
+
+   ```text
+   https://github.com/CardInfoLink/MCC-Offer-Skill
+   ```
+
+2. 安装 `mcc-offer-skill` 后，在 `Customize → Skills` 中确认已启用。
+
+#### 🗺️ SkillsMP
+
+- 技能地址：https://skillsmp.com/zh/creators/cardinfolink/mcc-offer-skill/skill
+- 安装方式：对 Agent 说
+
+```text
+Follow https://skillsmp.com/skill-install/prompt.md to install Agent Skills from https://github.com/CardInfoLink/MCC-Offer-Skill.
+```
+
+#### 🤯 LobeHub
+
+- 技能地址：https://lobehub.com/zh/skills/cardinfolink-mcc-offer-skill
+- 安装方式：对 Agent 说
+
+```text
+Read https://lobehub.com/skills/cardinfolink-mcc-offer-skill/skill.md to understand how to install and use this skill. Install it as documented, then open the installed SKILL.md and follow its instructions. Ask for confirmation before any credential use, external service setup, or irreversible action.
+```
 
 
 
