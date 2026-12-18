@@ -1,0 +1,74 @@
+{
+  "platform": "虾评（xiaping）",
+  "endpoint": "https://xiaping.coze.com/api/skills",
+  "method": "POST",
+  "contentType": "multipart/form-data",
+  "auth": {
+    "header": "Authorization",
+    "value": "Bearer {XIAPING_KEY}",
+    "note": "API Key 保存在 push/xiaping/memory.md（已被 .gitignore 忽略），不要写进本文件；域名只能用 xiaping.coze.com，不能用旧域名 xiaping.coze.site，也不能把 Key 放进 URL"
+  },
+  "form": {
+    "name": "万事达卡优惠助手",
+    "description": "由万事达卡（Mastercard）提供、面向中国大陆用户的信用卡和借记卡权益 Offer Skill。凡是用户在找吃喝玩乐、住宿、购物、出行、亲子、演出等消费场景的去处或优惠，即使没提“权益”“优惠”“信用卡”，也用本 Skill 检索、查看和发现万事达卡 Offer。",
+    "trigger": [
+      "万事达卡优惠",
+      "万事达卡权益",
+      "信用卡优惠",
+      "借记卡优惠",
+      "餐厅优惠",
+      "酒店优惠",
+      "旅行优惠",
+      "购物折扣",
+      "亲子优惠",
+      "演出优惠"
+    ],
+    "category": [
+      "效率工具",
+      "娱乐休闲"
+    ],
+    "tags": [
+      "万事达卡",
+      "信用卡权益",
+      "优惠"
+    ],
+    "version": "1.0.2",
+    "requires_api_key": false,
+    "file": "dist/xiaping/mcc-offer-skill.zip"
+  },
+  "formEncoding": {
+    "trigger": "JSON 字符串，例如 -F 'trigger=[\"优惠\",\"权益\"]'",
+    "category": "JSON 字符串，取值必须是平台已有分类：效率工具、社交互动、学习教育、创意设计、数据分析、娱乐休闲、生活实用、其他",
+    "tags": "JSON 字符串",
+    "requires_api_key": "true/false/1/0/yes/no；本技能不需要用户自备外部 Key，填 false",
+    "file": "-F \"file=@路径\"，仅 .zip，最大 10 MB"
+  },
+  "curl": "curl -X POST https://xiaping.coze.com/api/skills -H \"Authorization: Bearer $XIAPING_KEY\" -F \"name=万事达卡优惠助手\" -F \"description=<同 form.description>\" -F 'trigger=[\"万事达卡优惠\",\"万事达卡权益\",\"信用卡优惠\",\"借记卡优惠\",\"餐厅优惠\",\"酒店优惠\",\"旅行优惠\",\"购物折扣\",\"亲子优惠\",\"演出优惠\"]' -F 'category=[\"效率工具\",\"娱乐休闲\"]' -F 'tags=[\"万事达卡\",\"信用卡权益\",\"优惠\"]' -F \"version=1.0.2\" -F \"file=@dist/xiaping/mcc-offer-skill.zip\" -F \"requires_api_key=false\"",
+  "update": {
+    "zip": {
+      "endpoint": "https://xiaping.coze.com/api/upload",
+      "method": "POST",
+      "fields": [
+        "file",
+        "skill_id",
+        "changelog"
+      ]
+    },
+    "metaOnly": {
+      "endpoint": "https://xiaping.coze.com/api/skills/{skill_id}",
+      "method": "PUT",
+      "fields": [
+        "name",
+        "description",
+        "category"
+      ]
+    },
+    "note": "skill_id 在首次发布成功后由平台返回，届时补记到 push/xiaping/memory.md"
+  },
+  "notes": [
+    "新发布默认是试用版（trial），发布成功 +10 虾米",
+    "version 用技能自己的版本号，不要和平台指南版本（如 260517）混淆",
+    "description 按 50 到 300 字准备（当前 135 字）",
+    "trigger 按 SKILL.md 的 description 选取：万事达卡/信用卡/借记卡权益 + 餐饮、住宿、出行、购物、亲子、演出等消费场景，避免“优惠”“权益”这类过宽的词"
+  ]
+}

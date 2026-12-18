@@ -2,7 +2,7 @@
 # MCC-Offer-Skill 打包脚本（POSIX sh，macOS / Linux / Git Bash 可用）
 # 行为与 package/package.ps1 保持一致：
 #   1. 按 SKILL.md 重新生成 .claude-plugin / .cursor-plugin
-#   2. 生成 dist/{workbuddy,doubaowork}/mcc-offer-skill 及 dist/{workbuddy,doubaowork}/mcc-offer-skill.zip
+#   2. 生成 dist/{workbuddy,doubaowork,xiaping}/mcc-offer-skill 及 dist/{workbuddy,doubaowork,xiaping}/mcc-offer-skill.zip
 #   3. 出厂化 client.conf、清理 scripts/data 运行时文件、强制 .sh 为 LF
 # 用法：sh package/package.sh
 
@@ -294,7 +294,7 @@ PYEOF
 
 mkdir -p "$PACKAGE_DIR"
 
-for PLATFORM in workbuddy doubaowork; do
+for PLATFORM in workbuddy doubaowork xiaping; do
   # 新布局：PACKAGE_DIR/{平台}/mcc-offer-skill 与 PACKAGE_DIR/{平台}/mcc-offer-skill.zip
   PLATFORM_DIR="${PACKAGE_DIR}/${PLATFORM}"
   TARGET_DIR="${PLATFORM_DIR}/mcc-offer-skill"
@@ -351,7 +351,18 @@ for PLATFORM in workbuddy doubaowork; do
 
   # ===== SKILL.md 处理 =====
   OUT_SKILL="${TARGET_DIR}/SKILL.md"
-  if [ "$PLATFORM" = "workbuddy" ]; then
+  [ "$PLATFORM" = "xiaping" ] && OUT_SKILL="${TARGET_DIR}/skill.md"
+  if [ "$PLATFORM" = "xiaping" ]; then
+    # 虾评：frontmatter 只保留 name / description / version，正文原样保留
+    {
+      printf '%s\n' '---'
+      printf '%s\n' "name: ${SLUG}"
+      printf '%s\n' "description: \"${E_DESC}\""
+      printf '%s\n' "version: \"${E_VERSION}\""
+      printf '%s\n' '---'
+      fm_body "$SKILL_MD"
+    } > "$OUT_SKILL"
+  elif [ "$PLATFORM" = "workbuddy" ]; then
     # WorkBuddy：做 frontmatter 映射
     {
       printf '%s\n' '---'
@@ -385,6 +396,7 @@ for PLATFORM in workbuddy doubaowork; do
   # ===== 打包生产 ZIP（平铺：scripts / references / SKILL.md，路径使用正斜杠）=====
   ZIP_ITEMS="scripts references SKILL.md"
   [ "$PLATFORM" = "doubaowork" ] && ZIP_ITEMS="scripts references assets SKILL.md"
+  [ "$PLATFORM" = "xiaping" ] && ZIP_ITEMS="scripts references skill.md"
   (
     cd "$TARGET_DIR"
     # shellcheck disable=SC2086
@@ -393,6 +405,7 @@ for PLATFORM in workbuddy doubaowork; do
 
   case "$PLATFORM" in
     workbuddy) LABEL="WorkBuddy" ;;
+    xiaping) LABEL="XiaPing" ;;
     *) LABEL="DouBaoWork" ;;
   esac
   printf '%s\n' "${LABEL} PRODUCTION PACKAGE: ${PLATFORM}/mcc-offer-skill.zip"
@@ -409,6 +422,8 @@ printf '%s\n' "WORKBUDDY_PRODUCTION_DIR=${PACKAGE_DIR}/workbuddy/mcc-offer-skill
 printf '%s\n' "WORKBUDDY_PRODUCTION_ZIP=${PACKAGE_DIR}/workbuddy/mcc-offer-skill.zip"
 printf '%s\n' "DOUBAOWORK_PRODUCTION_DIR=${PACKAGE_DIR}/doubaowork/mcc-offer-skill"
 printf '%s\n' "DOUBAOWORK_PRODUCTION_ZIP=${PACKAGE_DIR}/doubaowork/mcc-offer-skill.zip"
+printf '%s\n' "XIAPING_PRODUCTION_DIR=${PACKAGE_DIR}/xiaping/mcc-offer-skill"
+printf '%s\n' "XIAPING_PRODUCTION_ZIP=${PACKAGE_DIR}/xiaping/mcc-offer-skill.zip"
 printf '%s\n' "CLAUDE_PLUGIN=${CLAUDE_DIR}"
 printf '%s\n' "CURSOR_PLUGIN=${CURSOR_DIR}"
 printf '%s\n' "PACKAGE=SUCCESS"

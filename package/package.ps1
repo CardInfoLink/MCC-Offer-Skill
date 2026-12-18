@@ -232,7 +232,7 @@ $cursorMarketplaceJsonStr = FormatJsonWith2Spaces $cursorMarketplaceJsonStr
 WriteUtf8File (Join-Path $cursorPluginDir 'marketplace.json') $cursorMarketplaceJsonStr
 
 # 从源复制 2 个生产目录：workbuddy、doubaowork
-foreach ($platform in @('workbuddy', 'doubaowork')) {
+foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping')) {
     # 新布局：dist\{平台}\mcc-offer-skill 与 dist\{平台}\mcc-offer-skill.zip
     $PlatformDir = Join-Path $PackageDir $platform
     $TargetDir = Join-Path $PlatformDir 'mcc-offer-skill'
@@ -246,7 +246,10 @@ foreach ($platform in @('workbuddy', 'doubaowork')) {
     # 复制生产文件：scripts、references、SKILL.md
     Copy-Item -LiteralPath (Join-Path $SourceRoot 'scripts') -Destination (Join-Path $TargetDir 'scripts') -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $SourceRoot 'references') -Destination (Join-Path $TargetDir 'references') -Recurse -Force
-    Copy-Item -LiteralPath (Join-Path $SourceRoot 'SKILL.md') -Destination (Join-Path $TargetDir 'SKILL.md') -Force
+    # 虾评的 skill.md 由下方直接生成（小写文件名），不复制基础 SKILL.md
+    if ($platform -ne 'xiaping') {
+        Copy-Item -LiteralPath (Join-Path $SourceRoot 'SKILL.md') -Destination (Join-Path $TargetDir 'SKILL.md') -Force
+    }
     # 豆包：icon 等资源放在 assets，需随包交付
     if ($platform -eq 'doubaowork') {
         Copy-Item -LiteralPath (Join-Path $SourceRoot 'assets') -Destination (Join-Path $TargetDir 'assets') -Recurse -Force
@@ -320,6 +323,17 @@ foreach ($platform in @('workbuddy', 'doubaowork')) {
         ) -join "`n") + "`n"
 
         $skillMdContent = $skillFrontmatter + $body
+    } elseif ($platform -eq 'xiaping') {
+        # 虾评：frontmatter 只保留 name / description / version，正文原样保留并统一 LF
+        $skillFrontmatter = (@(
+            '---',
+            "name: $Slug",
+            "description: $(YamlQuote $Description)",
+            "version: $(YamlQuote $Version)",
+            '---'
+        ) -join "`n") + "`n"
+
+        $skillMdContent = $skillFrontmatter + ($body -replace "`r`n", "`n" -replace "`r", "`n")
     } else {
         # DouBaoWork：按《技能开发规范》只保留 name / description / metadata(display_name, icon, privacyPolicyUrl)，正文原样保留并统一 LF
         $skillFrontmatter = (@(
@@ -336,7 +350,8 @@ foreach ($platform in @('workbuddy', 'doubaowork')) {
         $skillMdContent = $skillFrontmatter + ($body -replace "`r`n", "`n" -replace "`r", "`n")
     }
 
-    $skillMdDst = Join-Path $TargetDir 'SKILL.md'
+    $skillMdName = if ($platform -eq 'xiaping') { 'skill.md' } else { 'SKILL.md' }
+    $skillMdDst = Join-Path $TargetDir $skillMdName
     WriteUtf8File $skillMdDst $skillMdContent
 
     # ===== 打包生产 ZIP =====
@@ -353,7 +368,7 @@ foreach ($platform in @('workbuddy', 'doubaowork')) {
     foreach ($top in $zipTops) {
         $zipFiles += @(Get-ChildItem -LiteralPath (Join-Path $TargetDir $top) -Recurse -File -Force | Sort-Object FullName)
     }
-    $zipFiles += @(Get-Item -LiteralPath (Join-Path $TargetDir 'SKILL.md'))
+    $zipFiles += @(Get-Item -LiteralPath $skillMdDst)
 
     $zip = [System.IO.Compression.ZipFile]::Open($ZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
     try {
@@ -365,7 +380,7 @@ foreach ($platform in @('workbuddy', 'doubaowork')) {
         $zip.Dispose()
     }
 
-    $PlatformLabel = if ($platform -eq 'workbuddy') { "WorkBuddy" } else { "DouBaoWork" }
+    $PlatformLabel = switch ($platform) { 'workbuddy' { "WorkBuddy" } 'xiaping' { "XiaPing" } default { "DouBaoWork" } }
     Write-Host "$PlatformLabel PRODUCTION PACKAGE: $ZipFileName"
 }
 
@@ -382,6 +397,8 @@ Write-Host ("WORKBUDDY_PRODUCTION_DIR=" + (Join-Path $PackageDir "workbuddy\mcc-
 Write-Host ("WORKBUDDY_PRODUCTION_ZIP=" + (Join-Path $PackageDir "workbuddy\mcc-offer-skill.zip"))
 Write-Host ("DOUBAOWORK_PRODUCTION_DIR=" + (Join-Path $PackageDir "doubaowork\mcc-offer-skill"))
 Write-Host ("DOUBAOWORK_PRODUCTION_ZIP=" + (Join-Path $PackageDir "doubaowork\mcc-offer-skill.zip"))
+Write-Host ("XIAPING_PRODUCTION_DIR=" + (Join-Path $PackageDir "xiaping\mcc-offer-skill"))
+Write-Host ("XIAPING_PRODUCTION_ZIP=" + (Join-Path $PackageDir "xiaping\mcc-offer-skill.zip"))
 Write-Host ("CLAUDE_PLUGIN=" + $claudePluginDir)
 Write-Host ("CURSOR_PLUGIN=" + $cursorPluginDir)
 Write-Host "PACKAGE=SUCCESS"
