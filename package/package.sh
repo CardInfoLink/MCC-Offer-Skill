@@ -2,8 +2,8 @@
 # MCC-Offer-Skill 打包脚本（POSIX sh，macOS / Linux / Git Bash 可用）
 # 行为与 package/package.ps1 保持一致：
 #   1. 按 SKILL.md 重新生成 .claude-plugin / .cursor-plugin
-#   2. 生成 dist/{workbuddy,doubaowork,xiaping}/mcc-offer-skill 及 dist/{workbuddy,doubaowork,xiaping}/mcc-offer-skill.zip
-#   3. 出厂化 client.conf、清理 scripts/data 运行时文件、强制 .sh 为 LF
+#   2. 生成 dist/{workbuddy,doubaowork,xiaping,skillhub}/mcc-offer-skill 及 dist/{workbuddy,doubaowork,xiaping,skillhub}/mcc-offer-skill.zip
+#   3. 出厂化 client.txt、清理 scripts/data 运行时文件、强制 .sh 为 LF
 # 用法：sh package/package.sh
 
 set -eu
@@ -79,6 +79,7 @@ SLUG=$(fm_value slug "$SKILL_MD")
 DISPLAY_NAME_EN=$(fm_value display_name_en "$SKILL_MD")
 DESCRIPTION_ZH=$(fm_value description_zh "$SKILL_MD")
 DESCRIPTION_EN=$(fm_value description_en "$SKILL_MD")
+SUMMARY="$DESCRIPTION"  # SkillHub 的 summary 与 description 相同
 
 [ -n "$NAME_ID" ] || fail "MISSING_name"
 [ -n "$VERSION" ] || fail "MISSING_version"
@@ -294,7 +295,7 @@ PYEOF
 
 mkdir -p "$PACKAGE_DIR"
 
-for PLATFORM in workbuddy doubaowork xiaping; do
+for PLATFORM in workbuddy doubaowork xiaping skillhub; do
   # 新布局：PACKAGE_DIR/{平台}/mcc-offer-skill 与 PACKAGE_DIR/{平台}/mcc-offer-skill.zip
   PLATFORM_DIR="${PACKAGE_DIR}/${PLATFORM}"
   TARGET_DIR="${PLATFORM_DIR}/mcc-offer-skill"
@@ -317,8 +318,8 @@ for PLATFORM in workbuddy doubaowork xiaping; do
     rm -f "${TARGET_DIR}/assets/README.md"
   fi
 
-  # ===== 出厂化 client.conf（联调会改写源目录里的这个文件，不能带进安装包）=====
-  CONF="${TARGET_DIR}/scripts/client.conf"
+  # ===== 出厂化 client.txt（联调会改写源目录里的这个文件，不能带进安装包）=====
+  CONF="${TARGET_DIR}/scripts/client.txt"
   if [ -f "$CONF" ]; then
     to_lf "$CONF"
     CONF_URL=$(sed -n 's/^API_BASE_URL=//p' "$CONF" | head -n 1 | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
@@ -327,7 +328,7 @@ for PLATFORM in workbuddy doubaowork xiaping; do
     # 指向本机的地址说明源目录还处于联调状态，直接中止，避免把联调配置打进包
     case "$CONF_HOST" in
       127.0.0.1|127.0.0.1[:/]*|localhost|localhost[:/]*|0.0.0.0|0.0.0.0[:/]*)
-        fail "CLIENT_CONF_IS_LOCAL(${CONF_URL})_RESTORE_scripts/client.conf_BEFORE_PACKAGING"
+        fail "CLIENT_CONF_IS_LOCAL(${CONF_URL})_RESTORE_scripts/client.txt_BEFORE_PACKAGING"
         ;;
     esac
     # 客户端ID由用户首次调用时本地生成，安装包里必须为空
@@ -359,6 +360,20 @@ for PLATFORM in workbuddy doubaowork xiaping; do
       printf '%s\n' "name: ${SLUG}"
       printf '%s\n' "description: \"${E_DESC}\""
       printf '%s\n' "version: \"${E_VERSION}\""
+      printf '%s\n' '---'
+      fm_body "$SKILL_MD"
+    } > "$OUT_SKILL"
+  elif [ "$PLATFORM" = "skillhub" ]; then
+    # SkillHub：frontmatter 为 name / description（通用必填）+ slug / displayName / version / summary / license，正文原样保留
+    {
+      printf '%s\n' '---'
+      printf '%s\n' "name: ${SLUG}"
+      printf '%s\n' "description: \"${E_DESC}\""
+      printf '%s\n' "slug: ${SLUG}"
+      printf '%s\n' "displayName: \"${E_DISPLAY}\""
+      printf '%s\n' "version: \"${E_VERSION}\""
+      printf '%s\n' "summary: \"$(json_escape "$SUMMARY")\""
+      printf '%s\n' "license: ${LICENSE_VAL}"
       printf '%s\n' '---'
       fm_body "$SKILL_MD"
     } > "$OUT_SKILL"
@@ -406,6 +421,7 @@ for PLATFORM in workbuddy doubaowork xiaping; do
   case "$PLATFORM" in
     workbuddy) LABEL="WorkBuddy" ;;
     xiaping) LABEL="XiaPing" ;;
+    skillhub) LABEL="SkillHub" ;;
     *) LABEL="DouBaoWork" ;;
   esac
   printf '%s\n' "${LABEL} PRODUCTION PACKAGE: ${PLATFORM}/mcc-offer-skill.zip"
@@ -424,6 +440,8 @@ printf '%s\n' "DOUBAOWORK_PRODUCTION_DIR=${PACKAGE_DIR}/doubaowork/mcc-offer-ski
 printf '%s\n' "DOUBAOWORK_PRODUCTION_ZIP=${PACKAGE_DIR}/doubaowork/mcc-offer-skill.zip"
 printf '%s\n' "XIAPING_PRODUCTION_DIR=${PACKAGE_DIR}/xiaping/mcc-offer-skill"
 printf '%s\n' "XIAPING_PRODUCTION_ZIP=${PACKAGE_DIR}/xiaping/mcc-offer-skill.zip"
+printf '%s\n' "SKILLHUB_PRODUCTION_DIR=${PACKAGE_DIR}/skillhub/mcc-offer-skill"
+printf '%s\n' "SKILLHUB_PRODUCTION_ZIP=${PACKAGE_DIR}/skillhub/mcc-offer-skill.zip"
 printf '%s\n' "CLAUDE_PLUGIN=${CLAUDE_DIR}"
 printf '%s\n' "CURSOR_PLUGIN=${CURSOR_DIR}"
 printf '%s\n' "PACKAGE=SUCCESS"

@@ -88,6 +88,7 @@ $Slug = Extract-FrontmatterValue 'slug' $SkillMdPath
 $DisplayNameEn = Extract-FrontmatterValue 'display_name_en' $SkillMdPath
 $DescriptionZh = Extract-FrontmatterValue 'description_zh' $SkillMdPath
 $DescriptionEn = Extract-FrontmatterValue 'description_en' $SkillMdPath
+$Summary = $Description  # SkillHub 的 summary 与 description 相同
 
 # 使用 NameId 作为 slug（如果没有明确提供）
 if (-not $Slug) {
@@ -232,7 +233,7 @@ $cursorMarketplaceJsonStr = FormatJsonWith2Spaces $cursorMarketplaceJsonStr
 WriteUtf8File (Join-Path $cursorPluginDir 'marketplace.json') $cursorMarketplaceJsonStr
 
 # 从源复制 2 个生产目录：workbuddy、doubaowork
-foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping')) {
+foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping', 'skillhub')) {
     # 新布局：dist\{平台}\mcc-offer-skill 与 dist\{平台}\mcc-offer-skill.zip
     $PlatformDir = Join-Path $PackageDir $platform
     $TargetDir = Join-Path $PlatformDir 'mcc-offer-skill'
@@ -247,7 +248,7 @@ foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping')) {
     Copy-Item -LiteralPath (Join-Path $SourceRoot 'scripts') -Destination (Join-Path $TargetDir 'scripts') -Recurse -Force
     Copy-Item -LiteralPath (Join-Path $SourceRoot 'references') -Destination (Join-Path $TargetDir 'references') -Recurse -Force
     # 虾评的 skill.md 由下方直接生成（小写文件名），不复制基础 SKILL.md
-    if ($platform -ne 'xiaping') {
+    if ($platform -ne 'xiaping' -and $platform -ne 'skillhub') {
         Copy-Item -LiteralPath (Join-Path $SourceRoot 'SKILL.md') -Destination (Join-Path $TargetDir 'SKILL.md') -Force
     }
     # 豆包：icon 等资源放在 assets，需随包交付
@@ -257,14 +258,14 @@ foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping')) {
         Remove-Item -LiteralPath (Join-Path $TargetDir 'assets\README.md') -Force -ErrorAction SilentlyContinue
     }
 
-    # ===== 出厂化 client.conf（联调会改写源目录里的这个文件，不能带进安装包）=====
-    $confDst = Join-Path $TargetDir 'scripts\client.conf'
+    # ===== 出厂化 client.txt（联调会改写源目录里的这个文件，不能带进安装包）=====
+    $confDst = Join-Path $TargetDir 'scripts\client.txt'
     if (Test-Path -LiteralPath $confDst) {
         $confText = [System.IO.File]::ReadAllText($confDst)
         $confUrl = [regex]::Match($confText, '(?m)^API_BASE_URL=(.*)$').Groups[1].Value.Trim()
         # 指向本机的地址说明源目录还处于联调状态，直接中止，避免把联调配置打进包
         if ($confUrl -match '^(https?://)?(127\.0\.0\.1|localhost|0\.0\.0\.0)([:/]|$)') {
-            Fail "CLIENT_CONF_IS_LOCAL($confUrl)_RESTORE_scripts/client.conf_BEFORE_PACKAGING"
+            Fail "CLIENT_CONF_IS_LOCAL($confUrl)_RESTORE_scripts/client.txt_BEFORE_PACKAGING"
         }
         # 客户端ID由用户首次调用时本地生成，安装包里必须为空
         $confText = [regex]::Replace($confText, '(?m)^LOCAL_CLIENT_ID=.*$', 'LOCAL_CLIENT_ID=')
@@ -334,6 +335,21 @@ foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping')) {
         ) -join "`n") + "`n"
 
         $skillMdContent = $skillFrontmatter + ($body -replace "`r`n", "`n" -replace "`r", "`n")
+    } elseif ($platform -eq 'skillhub') {
+        # SkillHub：frontmatter 为 name / description（通用必填）+ slug / displayName / version / summary / license，正文原样保留并统一 LF
+        $skillFrontmatter = (@(
+            '---',
+            "name: $Slug",
+            "description: $(YamlQuote $Description)",
+            "slug: $Slug",
+            "displayName: $(YamlQuote $DisplayName)",
+            "version: $(YamlQuote $Version)",
+            "summary: $(YamlQuote $Summary)",
+            "license: $licenseVal",
+            '---'
+        ) -join "`n") + "`n"
+
+        $skillMdContent = $skillFrontmatter + ($body -replace "`r`n", "`n" -replace "`r", "`n")
     } else {
         # DouBaoWork：按《技能开发规范》只保留 name / description / metadata(display_name, icon, privacyPolicyUrl)，正文原样保留并统一 LF
         $skillFrontmatter = (@(
@@ -380,7 +396,7 @@ foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping')) {
         $zip.Dispose()
     }
 
-    $PlatformLabel = switch ($platform) { 'workbuddy' { "WorkBuddy" } 'xiaping' { "XiaPing" } default { "DouBaoWork" } }
+    $PlatformLabel = switch ($platform) { 'workbuddy' { "WorkBuddy" } 'xiaping' { "XiaPing" } 'skillhub' { "SkillHub" } default { "DouBaoWork" } }
     Write-Host "$PlatformLabel PRODUCTION PACKAGE: $ZipFileName"
 }
 
@@ -399,6 +415,8 @@ Write-Host ("DOUBAOWORK_PRODUCTION_DIR=" + (Join-Path $PackageDir "doubaowork\mc
 Write-Host ("DOUBAOWORK_PRODUCTION_ZIP=" + (Join-Path $PackageDir "doubaowork\mcc-offer-skill.zip"))
 Write-Host ("XIAPING_PRODUCTION_DIR=" + (Join-Path $PackageDir "xiaping\mcc-offer-skill"))
 Write-Host ("XIAPING_PRODUCTION_ZIP=" + (Join-Path $PackageDir "xiaping\mcc-offer-skill.zip"))
+Write-Host ("SKILLHUB_PRODUCTION_DIR=" + (Join-Path $PackageDir "skillhub\mcc-offer-skill"))
+Write-Host ("SKILLHUB_PRODUCTION_ZIP=" + (Join-Path $PackageDir "skillhub\mcc-offer-skill.zip"))
 Write-Host ("CLAUDE_PLUGIN=" + $claudePluginDir)
 Write-Host ("CURSOR_PLUGIN=" + $cursorPluginDir)
 Write-Host "PACKAGE=SUCCESS"

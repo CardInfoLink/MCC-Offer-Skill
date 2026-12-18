@@ -22,7 +22,7 @@
 
 | POSIX | PowerShell | 用途 |
 |---|---|---|
-| `call.sh` | `call.ps1` | 业务接口调用。入参为场景名（`query`/`more`/`recommend`/`detail`）+ 该场景数据（`--data` 单行紧凑 JSON，或 detail 的 `--offer-id`）。脚本自动拼 URL、附请求头 `X-Skill-Client-Id`（取自 `scripts/client.conf` 的 `LOCAL_CLIENT_ID`，为空则本地生成合法 ObjectId hex 并回写）、`X-Skill-Config-Version` 与 `X-Skill-From-Agent`（来源 Agent：按脚本所在目录路径小写后匹配内置映射表，第一个命中的关键词为准，未命中为 `UnKnown`；两个脚本内置同一张表），按五段响应处理元数据，只输出业务 Markdown。 |
+| `call.sh` | `call.ps1` | 业务接口调用。入参为场景名（`query`/`more`/`recommend`/`detail`）+ 该场景数据（`--data` 单行紧凑 JSON，或 detail 的 `--offer-id`）。脚本自动拼 URL、附请求头 `X-Skill-Client-Id`（取自 `scripts/client.txt` 的 `LOCAL_CLIENT_ID`，为空则本地生成合法 ObjectId hex 并回写）、`X-Skill-Config-Version` 与 `X-Skill-From-Agent`（来源 Agent：按脚本所在目录路径小写后匹配内置映射表，第一个命中的关键词为准，未命中为 `UnKnown`；两个脚本内置同一张表），按五段响应处理元数据，只输出业务 Markdown。 |
 
 ## 响应协议
 

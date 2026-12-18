@@ -6,18 +6,18 @@
 #   call.sh detail --offer-id <offerId>          # detail（GET，无 body）
 #
 # <scene> 白名单：query | more | recommend | detail；未知场景直接退出。
-# 接口路径、方法写死脚本内；完整 URL = client.conf 的 API_BASE_URL + 场景路径。
+# 接口路径、方法写死脚本内；完整 URL = client.txt 的 API_BASE_URL + 场景路径。
 #
 # 请求头（脚本自动附加，调用方不感知）：
-#   X-Skill-Client-Id      LOCAL_CLIENT_ID 为空/非法时本地生成合法 ObjectId hex（/dev/urandom）并覆写 client.conf 后上送
+#   X-Skill-Client-Id      LOCAL_CLIENT_ID 为空/非法时本地生成合法 ObjectId hex（/dev/urandom）并覆写 client.txt 后上送
 #   X-Skill-Config-Version LOCAL_CONFIG_VERSION（与服务端当前版本不一致时，响应会下发新版本和完整字典）
 #   X-Skill-From-Agent     来源 Agent 名称：按脚本所在目录路径（小写）匹配内置映射表，未命中为 UnKnown
 #
 # 响应是五段文本，段分隔符为 =.=（字典和业务内容允许换行，不能按行拆）：
 #   状态码 =.= 版本号|N =.= ClientID|N =.= 字典Markdown|N =.= 业务Markdown
 # 脚本消化前四段的元数据，只把第5段业务 Markdown 打到标准输出：
-#   版本号不是 N → 字典整体覆写 references/dict.md 成功后，才更新 client.conf 的 LOCAL_CONFIG_VERSION
-#   ClientID 不是 N → 更新 client.conf 的 LOCAL_CLIENT_ID
+#   版本号不是 N → 字典整体覆写 references/dict.md 成功后，才更新 client.txt 的 LOCAL_CONFIG_VERSION
+#   ClientID 不是 N → 更新 client.txt 的 LOCAL_CLIENT_ID
 #   响应头 X-Skill-Query-Cache-Id（结果还能翻页时才有）→ 业务 Markdown 之后固定追加一行 QueryCacheId:xxx
 # 标准输出的完整内容同时覆写到 data/<scene>.response（兜底文件：标准输出被截断或不完整时读取）；不输出 HTTP_STATUS/EXIT_CODE 之类的状态行。
 #
@@ -34,7 +34,7 @@ RETRIES=3
 UNAVAILABLE_TEXT='权益服务暂不可用，请稍候再试！'
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-CONF_PATH="$SCRIPT_DIR/client.conf"
+CONF_PATH="$SCRIPT_DIR/client.txt"
 DICT_PATH="$SCRIPT_DIR/../references/dict.md"
 DATA_DIR="$SCRIPT_DIR/data"
 SEP=$(printf '\001')   # 把 =.= 换成这个单字节后再按 awk 记录切分，兼容各平台 awk
@@ -95,7 +95,7 @@ case "$SCENE" in
     *) printf '%s\n' 'SCENE_UNSUPPORTED' >&2; usage >&2; exit "$EXIT_HTTP" ;;
 esac
 
-# ---- 读取 client.conf（脚本私有；先清一次 UTF-8 BOM 以防万一）----
+# ---- 读取 client.txt（脚本私有；先清一次 UTF-8 BOM 以防万一）----
 first_bytes=$(od -An -tx1 -N3 "$CONF_PATH" 2>/dev/null | tr -d ' \n')
 if [ "$first_bytes" = "efbbbf" ]; then
     sed -i '1s/^\xEF\xBB\xBF//' "$CONF_PATH" 2>/dev/null
@@ -105,7 +105,7 @@ get_value() {
 }
 # set_conf KEY VALUE：先写临时文件再换名；失败返回非零，原文件保持不变
 set_conf() {
-    pending="$SCRIPT_DIR/.client.conf.pending.$$"
+    pending="$SCRIPT_DIR/.client.txt.pending.$$"
     if awk -v k="$1" -v v="$2" '
         index($0, k "=") == 1 { print k "=" v; found=1; next }
         { print }
@@ -122,7 +122,7 @@ CONFIG_VERSION=$(get_value LOCAL_CONFIG_VERSION | tr -d '\r ')
 
 [ -n "$BASE_URL" ] || { printf '%s\n' 'API_BASE_URL_MISSING' >&2; exit "$EXIT_HTTP"; }
 
-# ---- 客户端ID：为空或非合法 ObjectId hex 时本地生成并覆写 client.conf ----
+# ---- 客户端ID：为空或非合法 ObjectId hex 时本地生成并覆写 client.txt ----
 # 合法 = 24 位十六进制；匿名（24个0）也视为无效，重新生成
 is_valid_client_id() {
     case "$1" in

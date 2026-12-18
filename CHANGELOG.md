@@ -1,5 +1,8 @@
 # 变更记录
 
+## 1.0.2 - 2026-12-17
+- 脚本私有状态文件 `scripts/client.conf` 改名为 `scripts/client.txt`（部分平台不允许 .conf 文件），内容格式不变；从旧版升级的客户端会重新生成客户端标识。
+
 ## 未发布
 基于 MCC-16172 优化改造设计：业务接口改为五段文本响应，客户端大幅压缩响应处理。
 - 单一脚本：移除 `sync.sh` / `sync.ps1`、同步场景（`references/sync.md`）、`scripts/dict.txt`；字典改为 `references/dict.md`，版本、字典、客户端ID 随业务调用按需更新。

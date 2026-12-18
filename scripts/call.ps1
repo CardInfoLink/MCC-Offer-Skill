@@ -8,8 +8,8 @@
 #   call.ps1 detail  -OfferId <offerId>
 #
 # 响应是五段文本，段分隔符 =.=：状态码 =.= 版本号|N =.= ClientID|N =.= 字典Markdown|N =.= 业务Markdown
-#   版本号不是 N → 字典整体覆写 references/dict.md 成功后，才更新 client.conf 的 LOCAL_CONFIG_VERSION
-#   ClientID 不是 N → 更新 client.conf 的 LOCAL_CLIENT_ID
+#   版本号不是 N → 字典整体覆写 references/dict.md 成功后，才更新 client.txt 的 LOCAL_CONFIG_VERSION
+#   ClientID 不是 N → 更新 client.txt 的 LOCAL_CLIENT_ID
 #   请求头 X-Skill-From-Agent 每次都带：来源 Agent 名称，按脚本所在目录路径（小写）匹配内置映射表，未命中为 UnKnown
 #   响应头 X-Skill-Query-Cache-Id（有则）→ 业务 Markdown 之后固定追加一行 QueryCacheId:xxx
 # 标准输出只有业务 Markdown（和可选的 QueryCacheId 行），同时覆写到 data/<scene>.response（兜底文件：标准输出被截断或不完整时读取）。
@@ -31,7 +31,7 @@ $UnavailableText = '权益服务暂不可用，请稍候再试！'
 $Sep = '=.='
 
 $scriptDir = $PSScriptRoot
-$confPath = Join-Path $scriptDir 'client.conf'
+$confPath = Join-Path $scriptDir 'client.txt'
 $dataDir = Join-Path $scriptDir 'data'
 $refDir = Join-Path (Split-Path -Parent $scriptDir) 'references'
 $dictPath = Join-Path $refDir 'dict.md'
@@ -83,7 +83,7 @@ switch ($Scene) {
     }
 }
 
-# ---- 读写 client.conf（脚本私有）----
+# ---- 读写 client.txt（脚本私有）----
 function Get-ConfValue([string]$Key) {
     if (-not (Test-Path -LiteralPath $confPath)) { return '' }
     foreach ($line in [System.IO.File]::ReadAllLines($confPath)) {
@@ -116,7 +116,7 @@ $clientId = (Get-ConfValue 'LOCAL_CLIENT_ID') -replace '\s', ''
 $configVersion = (Get-ConfValue 'LOCAL_CONFIG_VERSION') -replace '\s', ''
 if ([string]::IsNullOrWhiteSpace($baseUrl)) { [Console]::Error.WriteLine('API_BASE_URL_MISSING'); exit $ExitHttp }
 
-# ---- 客户端ID：为空或非合法 ObjectId hex（含匿名24个0）时本地生成并覆写 client.conf ----
+# ---- 客户端ID：为空或非合法 ObjectId hex（含匿名24个0）时本地生成并覆写 client.txt ----
 function Test-ClientId([string]$Id) {
     if ($Id -eq '000000000000000000000000') { return $false }
     return $Id -match '^[0-9a-fA-F]{24}$'

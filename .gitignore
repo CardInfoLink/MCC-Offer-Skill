@@ -2,7 +2,7 @@
 .kiro/
 scripts/*.tmp
 scripts/*.pending
-scripts/.client.conf.*
+scripts/.client.txt.*
 scripts/data/*.response
 scripts/data/.sync-*
 scripts/data/req/*
