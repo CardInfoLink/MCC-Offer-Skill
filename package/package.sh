@@ -81,6 +81,9 @@ DESCRIPTION_EN=$(fm_value description_en "$SKILL_MD")
 SLUG="$NAME_ID"                # slug = name（ClawHub 要求 name 与目录名一致）
 DESCRIPTION_ZH="$DESCRIPTION"  # WorkBuddy 的 description_zh 与 description 相同
 SUMMARY="$DESCRIPTION"         # SkillHub 的 summary 与 description 相同
+ALLOWED_TOOLS=$(fm_value allowed-tools "$SKILL_MD")
+REQUIRES_BINS=$(fm_value requires_bins "$SKILL_MD")
+REQUIRES_ANY_BINS=$(fm_value requires_any_bins "$SKILL_MD")
 
 [ -n "$NAME_ID" ] || fail "MISSING_name"
 [ -n "$VERSION" ] || fail "MISSING_version"
@@ -91,6 +94,10 @@ SUMMARY="$DESCRIPTION"         # SkillHub 的 summary 与 description 相同
 [ -n "$DESCRIPTION_ZH" ] || fail "MISSING_description_zh"
 [ -n "$DESCRIPTION_EN" ] || fail "MISSING_description_en"
 [ -n "$AUTHOR" ] || fail "MISSING_author"
+# ClawHub 工具权限与运行依赖
+[ -n "$ALLOWED_TOOLS" ] || fail "MISSING_allowed-tools"
+[ -n "$REQUIRES_BINS" ] || fail "MISSING_requires_bins"
+[ -n "$REQUIRES_ANY_BINS" ] || fail "MISSING_requires_any_bins"
 
 ICON=$(fm_value icon "$SKILL_MD")
 PRIVACY_POLICY_URL=$(fm_value privacyPolicyUrl "$SKILL_MD")
@@ -318,19 +325,10 @@ for PLATFORM in workbuddy doubaowork xiaping skillhub clawhub; do
     rm -f "${TARGET_DIR}/assets/README.md"
   fi
 
-  # ===== 出厂化 client.txt（联调会改写源目录里的这个文件，不能带进安装包）=====
+  # ===== 出厂化 client.txt（调用会改写源目录里的这个文件，不能带进安装包）=====
   CONF="${TARGET_DIR}/scripts/client.txt"
   if [ -f "$CONF" ]; then
     to_lf "$CONF"
-    CONF_URL=$(sed -n 's/^API_BASE_URL=//p' "$CONF" | head -n 1 | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
-    CONF_HOST=${CONF_URL#http://}
-    CONF_HOST=${CONF_HOST#https://}
-    # 指向本机的地址说明源目录还处于联调状态，直接中止，避免把联调配置打进包
-    case "$CONF_HOST" in
-      127.0.0.1|127.0.0.1[:/]*|localhost|localhost[:/]*|0.0.0.0|0.0.0.0[:/]*)
-        fail "CLIENT_CONF_IS_LOCAL(${CONF_URL})_RESTORE_scripts/client.txt_BEFORE_PACKAGING"
-        ;;
-    esac
     # 客户端ID由用户首次调用时本地生成，安装包里必须为空
     sed 's/^LOCAL_CLIENT_ID=.*$/LOCAL_CLIENT_ID=/' "$CONF" > "${CONF}.tmp" && mv "${CONF}.tmp" "$CONF"
   fi
@@ -378,18 +376,19 @@ for PLATFORM in workbuddy doubaowork xiaping skillhub clawhub; do
       fm_body "$SKILL_MD"
     } > "$OUT_SKILL"
   elif [ "$PLATFORM" = "clawhub" ]; then
-    # ClawHub：name / description / version + metadata.openclaw 运行依赖声明；
+    # ClawHub：name / description / version / allowed-tools + metadata.openclaw 运行依赖声明；
     # 平台强制 MIT-0，不写 license；slug、显示名、分类在平台提交时填写。正文原样保留
     {
       printf '%s\n' '---'
       printf '%s\n' "name: ${SLUG}"
       printf '%s\n' "description: \"${E_DESC}\""
       printf '%s\n' "version: \"${E_VERSION}\""
+      printf '%s\n' "allowed-tools: \"$(json_escape "$ALLOWED_TOOLS")\""
       printf '%s\n' 'metadata:'
       printf '%s\n' '  openclaw:'
       printf '%s\n' '    requires:'
-      printf '%s\n' '      bins: [curl]'
-      printf '%s\n' '      anyBins: [sh, powershell, pwsh]'
+      printf '%s\n' "      bins: [${REQUIRES_BINS}]"
+      printf '%s\n' "      anyBins: [${REQUIRES_ANY_BINS}]"
       printf '%s\n' "    homepage: ${HOMEPAGE}"
       printf '%s\n' '---'
       fm_body "$SKILL_MD"

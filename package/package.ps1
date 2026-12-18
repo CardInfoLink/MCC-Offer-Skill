@@ -90,6 +90,9 @@ $DescriptionEn = Extract-FrontmatterValue 'description_en' $SkillMdPath
 $Slug = $NameId                # slug = name（ClawHub 要求 name 与目录名一致）
 $DescriptionZh = $Description  # WorkBuddy 的 description_zh 与 description 相同
 $Summary = $Description        # SkillHub 的 summary 与 description 相同
+$AllowedTools = Extract-FrontmatterValue 'allowed-tools' $SkillMdPath
+$RequiresBins = Extract-FrontmatterValue 'requires_bins' $SkillMdPath
+$RequiresAnyBins = Extract-FrontmatterValue 'requires_any_bins' $SkillMdPath
 
 # DisplayName 作为最终的显示名称（若未提供则用 NameId）
 if (-not $DisplayName) {
@@ -101,7 +104,8 @@ if (-not $Version) { Fail 'MISSING_version' }
 if (-not $Description) { Fail 'MISSING_description' }
 # WorkBuddy 技能市场元数据全部必填
 foreach ($pair in @(@('display_name', $DisplayName), @('display_name_en', $DisplayNameEn), @('description_zh', $DescriptionZh),
-                    @('description_en', $DescriptionEn), @('author', $Author))) {
+                    @('description_en', $DescriptionEn), @('author', $Author),
+                    @('allowed-tools', $AllowedTools), @('requires_bins', $RequiresBins), @('requires_any_bins', $RequiresAnyBins))) {
     if (-not $pair[1]) { Fail ("MISSING_" + $pair[0]) }
 }
 
@@ -254,15 +258,10 @@ foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping', 'skillhub', 'clawh
         Remove-Item -LiteralPath (Join-Path $TargetDir 'assets\README.md') -Force -ErrorAction SilentlyContinue
     }
 
-    # ===== 出厂化 client.txt（联调会改写源目录里的这个文件，不能带进安装包）=====
+    # ===== 出厂化 client.txt（调用会改写源目录里的这个文件，不能带进安装包）=====
     $confDst = Join-Path $TargetDir 'scripts\client.txt'
     if (Test-Path -LiteralPath $confDst) {
         $confText = [System.IO.File]::ReadAllText($confDst)
-        $confUrl = [regex]::Match($confText, '(?m)^API_BASE_URL=(.*)$').Groups[1].Value.Trim()
-        # 指向本机的地址说明源目录还处于联调状态，直接中止，避免把联调配置打进包
-        if ($confUrl -match '^(https?://)?(127\.0\.0\.1|localhost|0\.0\.0\.0)([:/]|$)') {
-            Fail "CLIENT_CONF_IS_LOCAL($confUrl)_RESTORE_scripts/client.txt_BEFORE_PACKAGING"
-        }
         # 客户端ID由用户首次调用时本地生成，安装包里必须为空
         $confText = [regex]::Replace($confText, '(?m)^LOCAL_CLIENT_ID=.*$', 'LOCAL_CLIENT_ID=')
         WriteUtf8File $confDst $confText
@@ -347,18 +346,19 @@ foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping', 'skillhub', 'clawh
 
         $skillMdContent = $skillFrontmatter + ($body -replace "`r`n", "`n" -replace "`r", "`n")
     } elseif ($platform -eq 'clawhub') {
-        # ClawHub：name / description / version + metadata.openclaw 运行依赖声明；
+        # ClawHub：name / description / version / allowed-tools + metadata.openclaw 运行依赖声明；
         # 平台强制 MIT-0，不写 license；slug、显示名、分类在平台提交时填写。正文原样保留并统一 LF
         $skillFrontmatter = (@(
             '---',
             "name: $Slug",
             "description: $(YamlQuote $Description)",
             "version: $(YamlQuote $Version)",
+            "allowed-tools: $(YamlQuote $AllowedTools)",
             'metadata:',
             '  openclaw:',
             '    requires:',
-            '      bins: [curl]',
-            '      anyBins: [sh, powershell, pwsh]',
+            "      bins: [$RequiresBins]",
+            "      anyBins: [$RequiresAnyBins]",
             "    homepage: $Homepage",
             '---'
         ) -join "`n") + "`n"

@@ -32,7 +32,7 @@
       "信用卡权益",
       "优惠"
     ],
-    "version": "1.0.2",
+    "version": "1.0.3",
     "requires_api_key": false,
     "file": "dist/xiaping/mcc-offer-skill.zip"
   },
@@ -43,7 +43,7 @@
     "requires_api_key": "true/false/1/0/yes/no；本技能不需要用户自备外部 Key，填 false",
     "file": "-F \"file=@路径\"，仅 .zip，最大 10 MB"
   },
-  "curl": "curl -X POST https://xiaping.coze.com/api/skills -H \"Authorization: Bearer $XIAPING_KEY\" -F \"name=万事达卡优惠助手\" -F \"description=<同 form.description>\" -F 'trigger=[\"万事达卡优惠\",\"万事达卡权益\",\"信用卡优惠\",\"借记卡优惠\",\"餐厅优惠\",\"酒店优惠\",\"旅行优惠\",\"购物折扣\",\"亲子优惠\",\"演出优惠\"]' -F 'category=[\"效率工具\",\"娱乐休闲\"]' -F 'tags=[\"万事达卡\",\"信用卡权益\",\"优惠\"]' -F \"version=1.0.2\" -F \"file=@dist/xiaping/mcc-offer-skill.zip\" -F \"requires_api_key=false\"",
+  "curl": "curl -X POST https://xiaping.coze.com/api/skills -H \"Authorization: Bearer $XIAPING_KEY\" -F \"name=万事达卡优惠助手\" -F \"description=<同 form.description>\" -F 'trigger=[\"万事达卡优惠\",\"万事达卡权益\",\"信用卡优惠\",\"借记卡优惠\",\"餐厅优惠\",\"酒店优惠\",\"旅行优惠\",\"购物折扣\",\"亲子优惠\",\"演出优惠\"]' -F 'category=[\"效率工具\",\"娱乐休闲\"]' -F 'tags=[\"万事达卡\",\"信用卡权益\",\"优惠\"]' -F \"version=1.0.3\" -F \"file=@dist/xiaping/mcc-offer-skill.zip\" -F \"requires_api_key=false\"",
   "update": {
     "zip": {
       "endpoint": "https://xiaping.coze.com/api/upload",

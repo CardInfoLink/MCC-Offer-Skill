@@ -1,5 +1,10 @@
 # 变更记录
 
+## 1.0.3 - 2026-12-18
+- 服务地址写死在 `call.sh` / `call.ps1` 顶部，`scripts/client.txt` 移除 `API_BASE_URL`，只保留客户端ID和配置版本。
+- curl 只允许 HTTPS（`--proto =https`），不再跟随重定向（去掉 `-L`），请求只会发往固定服务域名。
+- 源 `SKILL.md` 统一登记 `allowed-tools`（只允许执行随包的 `call.sh` / `call.ps1` 和读取技能文件）及 ClawHub 运行依赖 `requires_bins` / `requires_any_bins`，ClawHub 包从中生成。
+
 ## 1.0.2 - 2026-12-17
 - 脚本私有状态文件 `scripts/client.conf` 改名为 `scripts/client.txt`（部分平台不允许 .conf 文件），内容格式不变；从旧版升级的客户端会重新生成客户端标识。
 

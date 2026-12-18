@@ -6,7 +6,8 @@
 #   call.sh detail --offer-id <offerId>          # detail（GET，无 body）
 #
 # <scene> 白名单：query | more | recommend | detail；未知场景直接退出。
-# 接口路径、方法写死脚本内；完整 URL = client.txt 的 API_BASE_URL + 场景路径。
+# 服务域名、接口路径、方法都写死脚本内；完整 URL = BASE_URL（脚本顶部常量）+ 场景路径。
+# 只走 HTTPS（--proto =https），不跟随重定向，请求只会发往 BASE_URL。
 #
 # 请求头（脚本自动附加，调用方不感知）：
 #   X-Skill-Client-Id      LOCAL_CLIENT_ID 为空/非法时本地生成合法 ObjectId hex（/dev/urandom）并覆写 client.txt 后上送
@@ -26,6 +27,9 @@
 #   13  网络或传输失败；标准输出为固定提示"权益服务暂不可用，请稍候再试！"
 #   14  HTTP 非 2xx / 响应格式不对 / 状态码非 S000000 / 本地配置或字典更新失败
 #       响应能解析时标准输出是服务端生成的失败文言，否则同样是固定提示
+
+# 服务地址固定，不从任何配置读取
+BASE_URL='https://offercent.azpromotion.com'
 
 EXIT_NETWORK=13
 EXIT_HTTP=14
@@ -116,11 +120,8 @@ set_conf() {
     rm -f "$pending"
     return 1
 }
-BASE_URL=$(get_value API_BASE_URL)
 CLIENT_ID=$(get_value LOCAL_CLIENT_ID | tr -d ' ')
 CONFIG_VERSION=$(get_value LOCAL_CONFIG_VERSION | tr -d '\r ')
-
-[ -n "$BASE_URL" ] || { printf '%s\n' 'API_BASE_URL_MISSING' >&2; exit "$EXIT_HTTP"; }
 
 # ---- 客户端ID：为空或非合法 ObjectId hex 时本地生成并覆写 client.txt ----
 # 合法 = 24 位十六进制；匿名（24个0）也视为无效，重新生成
@@ -146,7 +147,7 @@ if ! is_valid_client_id "$CLIENT_ID"; then
 fi
 
 # ---- 组装 URL ----
-URL=${BASE_URL%/}$PATH_TPL
+URL=$BASE_URL$PATH_TPL
 if [ "$SCENE" = detail ]; then
     # offerId 必须是合法 ID（24位十六进制），再拼入 URL，不接受任意串
     case "$OFFER_ID" in
@@ -181,7 +182,7 @@ while [ "$attempt" -le "$RETRIES" ]; do
     : > "$TMP_RESP"
     : > "$TMP_HEAD"
     if [ "$SCENE" = detail ]; then
-        http_status=$(curl -sS -L -X "$METHOD" \
+        http_status=$(curl -sS --proto =https -X "$METHOD" \
             -H 'Content-Type: application/json' \
             -H "X-Skill-Client-Id:$CLIENT_ID" \
             -H "X-Skill-Config-Version:$CONFIG_VERSION" \
@@ -189,7 +190,7 @@ while [ "$attempt" -le "$RETRIES" ]; do
             --connect-timeout 5 --max-time "$TIMEOUT" \
             -D "$TMP_HEAD" -o "$TMP_RESP" -w '%{http_code}' "$URL" 2>/dev/null)
     else
-        http_status=$(curl -sS -L -X "$METHOD" \
+        http_status=$(curl -sS --proto =https -X "$METHOD" \
             -H 'Content-Type: application/json' \
             -H "X-Skill-Client-Id:$CLIENT_ID" \
             -H "X-Skill-Config-Version:$CONFIG_VERSION" \

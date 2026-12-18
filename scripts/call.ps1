@@ -1,5 +1,6 @@
 ﻿# Offer Skill 业务接口调用（Windows PowerShell）。只依赖 PowerShell 自带能力与 curl.exe。
-# 与 call.sh 契约一致：场景名入参、路径写死、客户端ID本地生成并覆写、附必传请求头、解析五段响应只输出业务 Markdown。
+# 与 call.sh 契约一致：场景名入参、域名与路径写死、客户端ID本地生成并覆写、附必传请求头、解析五段响应只输出业务 Markdown。
+# 服务域名为脚本顶部常量 $BaseUrl；只走 HTTPS（--proto =https），不跟随重定向，请求只会发往 $BaseUrl。
 #
 # 用法：
 #   call.ps1 query   -Data '<单行紧凑JSON>'
@@ -23,6 +24,8 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+# 服务地址固定，不从任何配置读取
+$BaseUrl = 'https://offercent.azpromotion.com'
 $ExitNetwork = 13
 $ExitHttp = 14
 $Timeout = 30
@@ -111,10 +114,8 @@ function Set-ConfValue([string]$Key, [string]$Value) {
         return $false
     }
 }
-$baseUrl = Get-ConfValue 'API_BASE_URL'
 $clientId = (Get-ConfValue 'LOCAL_CLIENT_ID') -replace '\s', ''
 $configVersion = (Get-ConfValue 'LOCAL_CONFIG_VERSION') -replace '\s', ''
-if ([string]::IsNullOrWhiteSpace($baseUrl)) { [Console]::Error.WriteLine('API_BASE_URL_MISSING'); exit $ExitHttp }
 
 # ---- 客户端ID：为空或非合法 ObjectId hex（含匿名24个0）时本地生成并覆写 client.txt ----
 function Test-ClientId([string]$Id) {
@@ -137,7 +138,7 @@ if (-not (Test-ClientId $clientId)) {
 }
 
 # ---- 组装 URL ----
-$url = $baseUrl.TrimEnd('/') + $pathTpl
+$url = $BaseUrl + $pathTpl
 if ($Scene -eq 'detail') {
     if ($OfferId -notmatch '^[0-9a-fA-F]{24}$') { [Console]::Error.WriteLine('OFFER_ID_INVALID'); exit $ExitHttp }
     $url = $url + '/' + $OfferId
@@ -165,7 +166,7 @@ try {
     while ($attempt -le $Retries) {
         if (Test-Path -LiteralPath $tmpResp) { Remove-Item -LiteralPath $tmpResp -Force }
         $curlArgs = @(
-            '-sS', '-L', '-X', $method,
+            '-sS', '--proto', '=https', '-X', $method,
             '-H', 'Content-Type: application/json',
             '-H', "X-Skill-Client-Id:$clientId",
             '-H', "X-Skill-Config-Version:$configVersion",
