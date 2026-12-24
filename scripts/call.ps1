@@ -16,6 +16,7 @@
 #   响应头 X-Skill-Query-Cache-Id（有则）→ 业务 Markdown 之后固定追加一行 QueryCacheId:xxx
 # 标准输出只有业务 Markdown（和可选的 QueryCacheId 行），同时覆写到 data/<scene>.response（兜底文件：标准输出被截断或不完整时读取）。
 # 退出码：0 成功（S000000）；13 网络失败；14 HTTP 非 2xx / 响应格式不对 / 状态码非 S000000 / 本地更新失败。
+# HTTP 非 2xx 不解析响应、不更新本地文件，标准输出为固定提示。
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true, Position = 0)]
@@ -195,6 +196,13 @@ try {
         Out-Result $UnavailableText
         [Console]::Error.WriteLine('NETWORK_REQUEST_FAILED')
         exit $ExitNetwork
+    }
+
+    # ---- HTTP 非 2xx：不解析响应、不更新本地配置和字典，直接输出固定提示退出 ----
+    if ($httpStatus -notmatch '^2\d\d$') {
+        Out-Result $UnavailableText
+        [Console]::Error.WriteLine("HTTP_STATUS_$httpStatus")
+        exit $ExitHttp
     }
 
     # ---- 切五段：段内允许换行，按分隔符切，不按行 ----

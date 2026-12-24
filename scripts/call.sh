@@ -27,7 +27,8 @@
 #   0   成功（状态码 S000000）
 #   13  网络或传输失败；标准输出为固定提示"权益服务暂不可用，请稍候再试！"
 #   14  HTTP 非 2xx / 响应格式不对 / 状态码非 S000000 / 本地配置或字典更新失败
-#       响应能解析时标准输出是服务端生成的失败文言，否则同样是固定提示
+#       HTTP 非 2xx 不解析响应、不更新本地文件，标准输出为固定提示；
+#       2xx 但状态码非 S000000 时标准输出是服务端生成的失败文言
 
 # 服务地址固定，不从任何配置读取
 BASE_URL='https://offercent.azpromotion.com'
@@ -223,6 +224,16 @@ if [ "$curl_exit" -ne 0 ] || [ "$http_status" = 000 ] || [ -z "$http_status" ]; 
     printf '%s\n' 'NETWORK_REQUEST_FAILED' >&2
     exit "$EXIT_NETWORK"
 fi
+
+# ---- HTTP 非 2xx：不解析响应、不更新本地配置和字典，直接输出固定提示退出 ----
+case "$http_status" in
+    2[0-9][0-9]) ;;
+    *)
+        out "$UNAVAILABLE_TEXT"
+        printf 'HTTP_STATUS_%s\n' "$http_status" >&2
+        exit "$EXIT_HTTP"
+        ;;
+esac
 
 # ---- 切五段：=.= 换成单字节 SEP，再按 awk 记录读取（段内允许换行）----
 sed "s/=\\.=/$SEP/g" "$TMP_RESP" > "$TMP_SEG" 2>/dev/null

@@ -1,5 +1,13 @@
 # 变更记录
 
+## 1.0.6 - 2026-12-24
+- `call.sh` / `call.ps1`：HTTP 非 2xx 时不再解析响应、不更新 `references/dict.md` 与 `scripts/client.txt`，直接输出固定提示并以退出码 14 结束（stderr `HTTP_STATUS_<状态码>`），与退出码约定一致。
+
+## 1.0.5 - 2026-12-24
+- `SKILL.md` §10 补充“外部请求”披露：只通过 HTTPS 访问固定权益服务、不跟随重定向；说明每次请求发送的内容（查询条件、匿名客户端标识、来源 Agent、发布平台）及用途。
+- `references/more.md` 明确分页前提：会话里有上一轮查询或推荐结果时才进入分页，去掉“再来一些”；说明末页后仍可调用的情形。
+- `references/query.md` 发请求处补充指向 §10 的引用；`SKILL.md` §5 兜底文件改为文字描述，不再写成路径占位符。
+
 ## 1.0.4 - 2026-12-24
 - 新增发布平台上送：`call.sh` / `call.ps1` 顶部常量 `FROM_PLAT` / `$FromPlat`（源仓库为 `github`），每次请求带请求头 `X-Skill-From-Plat`；打包时各平台包改写为 `clawhub`、`doubaowork`（含豆包插件包）、`skillhub`、`workbuddy`、`xiaping`。
 - 来源 Agent 映射：路径关键词 `codebuddy` 的 Agent 名称由 `CodeBuddy` 改为 `WorkBuddy`。
