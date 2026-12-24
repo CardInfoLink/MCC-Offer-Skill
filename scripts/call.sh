@@ -13,6 +13,7 @@
 #   X-Skill-Client-Id      LOCAL_CLIENT_ID 为空/非法时本地生成合法 ObjectId hex（/dev/urandom）并覆写 client.txt 后上送
 #   X-Skill-Config-Version LOCAL_CONFIG_VERSION（与服务端当前版本不一致时，响应会下发新版本和完整字典）
 #   X-Skill-From-Agent     来源 Agent 名称：按脚本所在目录路径（小写）匹配内置映射表，未命中为 UnKnown
+#   X-Skill-From-Plat      发布平台：脚本顶部常量 FROM_PLAT（小写，源仓库为 github，各平台独立包打包时改写）
 #
 # 响应是五段文本，段分隔符为 =.=（字典和业务内容允许换行，不能按行拆）：
 #   状态码 =.= 版本号|N =.= ClientID|N =.= 字典Markdown|N =.= 业务Markdown
@@ -30,6 +31,8 @@
 
 # 服务地址固定，不从任何配置读取
 BASE_URL='https://offercent.azpromotion.com'
+# 发布平台：安装包从哪个市场分发，源仓库默认 github，独立包打包时改写这一行
+FROM_PLAT='github'
 
 EXIT_NETWORK=13
 EXIT_HTTP=14
@@ -49,7 +52,7 @@ SEP=$(printf '\001')   # 把 =.= 换成这个单字节后再按 awk 记录切分
 agent_from_path() {
     lower_path=$(printf '%s' "$1" | tr 'A-Z' 'a-z')
     for pair in \
-        claude:Claude workbuddy:WorkBuddy codebuddy:CodeBuddy doubao:DoubaoWork trae:Trae coze:Coze \
+        claude:Claude workbuddy:WorkBuddy codebuddy:WorkBuddy doubao:DoubaoWork trae:Trae coze:Coze \
         qoder:Qoder lingma:LingMa qwen:QwenWork comate:Comate dumate:DuMate dsh:DeepSeekHarness \
         deepseek:DeepSeekHarness kimi:KimiCode iflow:IFlow minimax:MiniMaxCode codearts:CodeArts \
         openclaw:OpenClaw hermes:Hermes kiro:Kiro codex:Codex cursor:Cursor copilot:Copilot \
@@ -187,6 +190,7 @@ while [ "$attempt" -le "$RETRIES" ]; do
             -H "X-Skill-Client-Id:$CLIENT_ID" \
             -H "X-Skill-Config-Version:$CONFIG_VERSION" \
             -H "X-Skill-From-Agent:$FROM_AGENT" \
+            -H "X-Skill-From-Plat:$FROM_PLAT" \
             --connect-timeout 5 --max-time "$TIMEOUT" \
             -D "$TMP_HEAD" -o "$TMP_RESP" -w '%{http_code}' "$URL" 2>/dev/null)
     else
@@ -195,6 +199,7 @@ while [ "$attempt" -le "$RETRIES" ]; do
             -H "X-Skill-Client-Id:$CLIENT_ID" \
             -H "X-Skill-Config-Version:$CONFIG_VERSION" \
             -H "X-Skill-From-Agent:$FROM_AGENT" \
+            -H "X-Skill-From-Plat:$FROM_PLAT" \
             --connect-timeout 5 --max-time "$TIMEOUT" \
             --data-binary "@$TMP_REQ" \
             -D "$TMP_HEAD" -o "$TMP_RESP" -w '%{http_code}' "$URL" 2>/dev/null)

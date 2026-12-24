@@ -1,4 +1,4 @@
-param()
+﻿param()
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
@@ -70,6 +70,18 @@ function Extract-FrontmatterValue {
 function WriteUtf8File([string]$Path, [string]$Content) {
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($Path, $Content, $utf8NoBom)
+}
+
+# 改写目标包内 call.sh / call.ps1 顶部的发布平台常量（只改这一行）。call.ps1 保留 UTF-8 BOM（Windows PowerShell 5.1 依赖 BOM 解析中文）
+function SetFromPlat([string]$ScriptsDir, [string]$Plat) {
+    $shPath = Join-Path $ScriptsDir 'call.sh'
+    $shText = [System.IO.File]::ReadAllText($shPath)
+    $shText = [regex]::Replace($shText, "(?m)^FROM_PLAT='[^']*'", { "FROM_PLAT='$Plat'" })
+    WriteUtf8File $shPath $shText
+    $psPath = Join-Path $ScriptsDir 'call.ps1'
+    $psText = [System.IO.File]::ReadAllText($psPath)
+    $psText = [regex]::Replace($psText, "(?m)^\`$FromPlat = '[^']*'", { "`$FromPlat = '$Plat'" })
+    [System.IO.File]::WriteAllText($psPath, $psText, (New-Object System.Text.UTF8Encoding($true)))
 }
 
 $SkillMdPath = Join-Path $SourceRoot 'SKILL.md'
@@ -272,6 +284,9 @@ foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping', 'skillhub', 'clawh
         $confText = [regex]::Replace($confText, '(?m)^LOCAL_CLIENT_ID=.*$', 'LOCAL_CLIENT_ID=')
         WriteUtf8File $confDst $confText
     }
+    # 发布平台常量改写为本平台取值（平台标识即发布平台取值）
+    SetFromPlat (Join-Path $TargetDir 'scripts') $platform
+
     # 清理 data 目录中的运行时文件（仅保留 .gitkeep 和 readme.md）
     $dataDst = Join-Path $TargetDir 'scripts\data'
     if (Test-Path -LiteralPath $dataDst) {
@@ -428,11 +443,14 @@ foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping', 'skillhub', 'clawh
 #   - 产物：dist\doubaoplugin\<plugin-name>\ 与 dist\doubaoplugin\<plugin-name>.zip
 # ===========================================================================
 
-# plugin 与 skill 名称分属不同命名空间：包标识加 -plugin 后缀，skill 名保持与统一数据源一致
+# plugin 与 skill 名称分属不同命名空间：包标识加 -plugin 后缀
 $PluginName = "$Slug-plugin"
+# 插件内业务 Skill 的标识名。mcc-offer-skill 已被历史技能记录占用且平台不支持释放，
+# 故插件内改用 <name>-doubao；显示名与正文不变，不影响其他平台。
+$PluginSkillName = "$Slug-doubao"
 $PluginPlatformDir = Join-Path $PackageDir 'doubaoplugin'
 $PluginDir = Join-Path $PluginPlatformDir $PluginName
-$PluginSkillDir = Join-Path $PluginDir ('skills\' + $Slug)
+$PluginSkillDir = Join-Path $PluginDir ('skills\' + $PluginSkillName)
 
 # 商店提审必填项与取值校验：缺失即失败，不代开发者推断
 if (-not $PrivacyPolicyUrl) { Fail 'MISSING_privacyPolicyUrl(plugin_store_required)' }
@@ -462,6 +480,9 @@ if (Test-Path -LiteralPath $pluginConf) {
     $confText = [regex]::Replace($confText, '(?m)^LOCAL_CLIENT_ID=.*$', 'LOCAL_CLIENT_ID=')
     WriteUtf8File $pluginConf $confText
 }
+# 发布平台常量：豆包插件包与豆包技能包同记 doubaowork
+SetFromPlat (Join-Path $PluginSkillDir 'scripts') 'doubaowork'
+
 # 清理 data 目录中的运行时文件
 $pluginData = Join-Path $PluginSkillDir 'scripts\data'
 if (Test-Path -LiteralPath $pluginData) {
@@ -547,7 +568,7 @@ $pluginBody = $pluginBody -replace "`r`n", "`n" -replace "`r", "`n"
 
 $pluginFrontmatter = (@(
     '---',
-    "name: $Slug",
+    "name: $PluginSkillName",
     "description: $(YamlQuote $Description)",
     'metadata:',
     "  display_name: $(YamlQuote $DisplayName)",

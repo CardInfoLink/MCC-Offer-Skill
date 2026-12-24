@@ -62,6 +62,12 @@ to_lf() {
   tr -d '\r' < "$1" > "$1.lf.tmp" && mv "$1.lf.tmp" "$1"
 }
 
+# set_from_plat SCRIPTS_DIR PLAT：改写目标包内 call.sh / call.ps1 顶部的发布平台常量（只改这一行；call.ps1 的 BOM 原样保留）
+set_from_plat() {
+  sed "s/^FROM_PLAT='[^']*'/FROM_PLAT='$2'/" "$1/call.sh" > "$1/call.sh.tmp" && mv "$1/call.sh.tmp" "$1/call.sh"
+  sed "s/^\\\$FromPlat = '[^']*'/\\\$FromPlat = '$2'/" "$1/call.ps1" > "$1/call.ps1.tmp" && mv "$1/call.ps1.tmp" "$1/call.ps1"
+}
+
 # ---------------------------------------------------------------------------
 # 读取元数据
 # ---------------------------------------------------------------------------
@@ -339,6 +345,9 @@ for PLATFORM in workbuddy doubaowork xiaping skillhub clawhub; do
     sed 's/^LOCAL_CLIENT_ID=.*$/LOCAL_CLIENT_ID=/' "$CONF" > "${CONF}.tmp" && mv "${CONF}.tmp" "$CONF"
   fi
 
+  # 发布平台常量改写为本平台取值（平台标识即发布平台取值）
+  set_from_plat "${TARGET_DIR}/scripts" "$PLATFORM"
+
   # 清理 data 目录中的运行时文件（仅保留 .gitkeep 和 readme.md）
   DATA_DIR="${TARGET_DIR}/scripts/data"
   if [ -d "$DATA_DIR" ]; then
@@ -458,11 +467,14 @@ done
 #   - 产物：dist/doubaoplugin/<plugin-name>/ 与 dist/doubaoplugin/<plugin-name>.zip
 # ===========================================================================
 
-# plugin 与 skill 名称分属不同命名空间：包标识加 -plugin 后缀，skill 名保持与统一数据源一致
+# plugin 与 skill 名称分属不同命名空间：包标识加 -plugin 后缀
 PLUGIN_NAME="${SLUG}-plugin"
+# 插件内业务 Skill 的标识名。mcc-offer-skill 已被历史技能记录占用且平台不支持释放，
+# 故插件内改用 <name>-doubao；显示名与正文不变，不影响其他平台。
+PLUGIN_SKILL_NAME="${SLUG}-doubao"
 PLUGIN_PLATFORM_DIR="${PACKAGE_DIR}/doubaoplugin"
 PLUGIN_DIR="${PLUGIN_PLATFORM_DIR}/${PLUGIN_NAME}"
-PLUGIN_SKILL_DIR="${PLUGIN_DIR}/skills/${SLUG}"
+PLUGIN_SKILL_DIR="${PLUGIN_DIR}/skills/${PLUGIN_SKILL_NAME}"
 PLUGIN_ZIP="${PLUGIN_PLATFORM_DIR}/${PLUGIN_NAME}.zip"
 
 # 商店提审必填项与取值校验：缺失即失败，不代开发者推断
@@ -492,6 +504,9 @@ if [ -f "$PLUGIN_CONF" ]; then
   to_lf "$PLUGIN_CONF"
   sed 's/^LOCAL_CLIENT_ID=.*$/LOCAL_CLIENT_ID=/' "$PLUGIN_CONF" > "${PLUGIN_CONF}.tmp" && mv "${PLUGIN_CONF}.tmp" "$PLUGIN_CONF"
 fi
+
+# 发布平台常量：豆包插件包与豆包技能包同记 doubaowork
+set_from_plat "${PLUGIN_SKILL_DIR}/scripts" doubaowork
 
 # 清理 data 目录中的运行时文件
 PLUGIN_DATA="${PLUGIN_SKILL_DIR}/scripts/data"
@@ -544,7 +559,7 @@ write_text "${PLUGIN_DIR}/plugin.json" "$CONTENT"
 # 执行边界等正文规则统一写在源 SKILL.md，这里不再按平台追加内容，避免两份正文分叉。
 {
   printf '%s\n' '---'
-  printf '%s\n' "name: ${SLUG}"
+  printf '%s\n' "name: ${PLUGIN_SKILL_NAME}"
   printf '%s\n' "description: \"$(json_escape "$DESCRIPTION")\""
   printf '%s\n' 'metadata:'
   printf '%s\n' "  display_name: \"$(json_escape "$DISPLAY_NAME")\""

@@ -1,5 +1,9 @@
 # 变更记录
 
+## 1.0.4 - 2026-12-24
+- 新增发布平台上送：`call.sh` / `call.ps1` 顶部常量 `FROM_PLAT` / `$FromPlat`（源仓库为 `github`），每次请求带请求头 `X-Skill-From-Plat`；打包时各平台包改写为 `clawhub`、`doubaowork`（含豆包插件包）、`skillhub`、`workbuddy`、`xiaping`。
+- 来源 Agent 映射：路径关键词 `codebuddy` 的 Agent 名称由 `CodeBuddy` 改为 `WorkBuddy`。
+
 ## 1.0.3 - 2026-12-18
 - 服务地址写死在 `call.sh` / `call.ps1` 顶部，`scripts/client.txt` 移除 `API_BASE_URL`，只保留客户端ID和配置版本。
 - curl 只允许 HTTPS（`--proto =https`），不再跟随重定向（去掉 `-L`），请求只会发往固定服务域名。
