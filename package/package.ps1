@@ -1,4 +1,4 @@
-﻿param()
+param()
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
@@ -118,6 +118,11 @@ $licenseVal = if ($License) { $License } else { "MIT" }
 
 $Icon = Extract-FrontmatterValue 'icon' $SkillMdPath
 $PrivacyPolicyUrl = Extract-FrontmatterValue 'privacyPolicyUrl' $SkillMdPath
+# 豆包插件（doubaoplugin）专用：展示简介与商店合规声明
+# display_description 非必填，未单独提供时直接沿用 description 原文（不另行撰写）
+$DisplayDescription = Extract-FrontmatterValue 'display_description' $SkillMdPath
+if (-not $DisplayDescription) { $DisplayDescription = $Description }
+$IsMinorIncluded = Extract-FrontmatterValue 'isMinorIncluded' $SkillMdPath
 
 # 自动更新 .claude-plugin 目录
 $claudePluginDir = Join-Path $SourceRoot '.claude-plugin'
@@ -233,6 +238,7 @@ $cursorMarketplaceJsonStr = FormatJsonWith2Spaces $cursorMarketplaceJsonStr
 WriteUtf8File (Join-Path $cursorPluginDir 'marketplace.json') $cursorMarketplaceJsonStr
 
 # 从源复制 5 个生产目录：workbuddy、doubaowork、xiaping、skillhub、clawhub
+# 豆包标准协议插件包（doubaoplugin）结构不同，在本循环之后单独生成
 foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping', 'skillhub', 'clawhub')) {
     # 新布局：dist\{平台}\mcc-offer-skill 与 dist\{平台}\mcc-offer-skill.zip
     $PlatformDir = Join-Path $PackageDir $platform
@@ -414,6 +420,168 @@ foreach ($platform in @('workbuddy', 'doubaowork', 'xiaping', 'skillhub', 'clawh
     Write-Host "$PlatformLabel PRODUCTION PACKAGE: $ZipFileName"
 }
 
+# ===========================================================================
+# 豆包标准协议插件包（doubaoplugin）
+#   - 数据源仍只有仓库根 SKILL.md：plugin.json 与 skills/<name>/SKILL.md 全部由它派生
+#   - 「插件包」与「技能包」结构不同，故单独一段，不复用上面的循环，也不改动
+#     workbuddy / doubaowork / xiaping / skillhub / clawhub 的任何产物
+#   - 产物：dist\doubaoplugin\<plugin-name>\ 与 dist\doubaoplugin\<plugin-name>.zip
+# ===========================================================================
+
+# plugin 与 skill 名称分属不同命名空间：包标识加 -plugin 后缀，skill 名保持与统一数据源一致
+$PluginName = "$Slug-plugin"
+$PluginPlatformDir = Join-Path $PackageDir 'doubaoplugin'
+$PluginDir = Join-Path $PluginPlatformDir $PluginName
+$PluginSkillDir = Join-Path $PluginDir ('skills\' + $Slug)
+
+# 商店提审必填项与取值校验：缺失即失败，不代开发者推断
+if (-not $PrivacyPolicyUrl) { Fail 'MISSING_privacyPolicyUrl(plugin_store_required)' }
+if (-not $DisplayDescription) { Fail 'MISSING_display_description' }
+if (-not $IsMinorIncluded) { Fail 'MISSING_isMinorIncluded(plugin_store_required)' }
+$IsMinorIncluded = $IsMinorIncluded.Trim('"').ToLower()
+if (@('true', 'false') -notcontains $IsMinorIncluded) { Fail 'INVALID_isMinorIncluded(expect true|false)' }
+
+if (Test-Path -LiteralPath $PluginPlatformDir) {
+    Remove-Item -LiteralPath $PluginPlatformDir -Recurse -Force
+}
+$null = New-Item -ItemType Directory -Path $PluginSkillDir -Force
+$null = New-Item -ItemType Directory -Path (Join-Path $PluginDir 'com.doubao\assets') -Force
+
+# 业务 Skill 的全部运行文件放在 skills\<name>\ 下（插件协议要求，不能留在包根）
+Copy-Item -LiteralPath (Join-Path $SourceRoot 'scripts') -Destination (Join-Path $PluginSkillDir 'scripts') -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $SourceRoot 'references') -Destination (Join-Path $PluginSkillDir 'references') -Recurse -Force
+Copy-Item -LiteralPath (Join-Path $SourceRoot 'assets') -Destination (Join-Path $PluginSkillDir 'assets') -Recurse -Force
+Remove-Item -LiteralPath (Join-Path $PluginSkillDir 'assets\README.md') -Force -ErrorAction SilentlyContinue
+# Plugin 级图标按协议放在包根 com.doubao\assets\，与 Skill 图标同源
+Copy-Item -LiteralPath (Join-Path $SourceRoot 'assets\icon.png') -Destination (Join-Path $PluginDir 'com.doubao\assets\icon.png') -Force
+
+# 出厂化 client.txt（与其它平台一致：安装包内不得带本机生成的客户端ID）
+$pluginConf = Join-Path $PluginSkillDir 'scripts\client.txt'
+if (Test-Path -LiteralPath $pluginConf) {
+    $confText = [System.IO.File]::ReadAllText($pluginConf)
+    $confText = [regex]::Replace($confText, '(?m)^LOCAL_CLIENT_ID=.*$', 'LOCAL_CLIENT_ID=')
+    WriteUtf8File $pluginConf $confText
+}
+# 清理 data 目录中的运行时文件
+$pluginData = Join-Path $PluginSkillDir 'scripts\data'
+if (Test-Path -LiteralPath $pluginData) {
+    Get-ChildItem -LiteralPath $pluginData -Force -Recurse -File |
+        Where-Object { $_.Name -ne '.gitkeep' -and $_.Name -ne 'readme.md' } |
+        Remove-Item -Force
+}
+# 强制 .sh 使用 LF
+Get-ChildItem -LiteralPath $PluginSkillDir -Recurse -File -Filter '*.sh' | ForEach-Object {
+    $shText = [System.IO.File]::ReadAllText($_.FullName)
+    if ($shText.Contains("`r")) {
+        WriteUtf8File $_.FullName ($shText -replace "`r`n", "`n" -replace "`r", "`n")
+    }
+}
+Get-ChildItem -LiteralPath $PluginDir -Recurse -File -Force |
+    Where-Object { $_.Name -eq '.DS_Store' -or $_.Name -eq 'Thumbs.db' } |
+    Remove-Item -Force -ErrorAction SilentlyContinue
+
+# ----- plugin.json：全部字段来自统一数据源，手写模板保证不同 PowerShell 版本输出一致 -----
+function JsonEscape([string]$Value) {
+    return ($Value -replace '\\', '\\' -replace '"', '\"')
+}
+
+$ePluginName = JsonEscape $PluginName
+$eDescription = JsonEscape $Description
+$eDisplayName = JsonEscape $DisplayName
+$eDisplayNameEn = JsonEscape $DisplayNameEn
+$eDisplayDesc = JsonEscape $DisplayDescription
+$ePrivacy = JsonEscape $PrivacyPolicyUrl
+
+# 缩进与冒号后双空格沿用仓库现有 *.json 风格。
+# 用占位符模板而非数组拼接：@() 内的 'a' + $v + 'b' 会被拆成多个元素，且不同 PowerShell
+# 版本的 ConvertTo-Json 空格不一致。
+$manifestTemplate = @'
+{
+  "name":  "__NAME__",
+  "version":  "__VERSION__",
+  "description":  "__DESCRIPTION__",
+  "extensions":  {
+    "com.doubao":  {
+      "displayName":  {
+        "zh":  "__DISPLAY_ZH__",
+        "en":  "__DISPLAY_EN__"
+      },
+      "displayDescription":  {
+        "zh":  "__DISPLAY_DESC__"
+      },
+      "icon":  "./com.doubao/assets/icon.png",
+      "privacyPolicyUrl":  "__PRIVACY__",
+      "isMinorIncluded":  "__IS_MINOR__"
+    }
+  }
+}
+'@
+
+$pluginManifest = $manifestTemplate.Replace("`r`n", "`n").TrimEnd("`n")
+$pluginManifest = $pluginManifest.Replace('__NAME__', $ePluginName)
+$pluginManifest = $pluginManifest.Replace('__VERSION__', $Version)
+$pluginManifest = $pluginManifest.Replace('__DESCRIPTION__', $eDescription)
+$pluginManifest = $pluginManifest.Replace('__DISPLAY_ZH__', $eDisplayName)
+$pluginManifest = $pluginManifest.Replace('__DISPLAY_EN__', $eDisplayNameEn)
+$pluginManifest = $pluginManifest.Replace('__DISPLAY_DESC__', $eDisplayDesc)
+$pluginManifest = $pluginManifest.Replace('__PRIVACY__', $ePrivacy)
+$pluginManifest = $pluginManifest.Replace('__IS_MINOR__', $IsMinorIncluded)
+
+WriteUtf8File (Join-Path $PluginDir 'plugin.json') $pluginManifest
+
+# ----- skills\<name>\SKILL.md：按插件协议裁剪 frontmatter，正文与统一数据源逐字一致 -----
+$pluginSrc = Get-Content -LiteralPath $SkillMdPath -Raw -Encoding UTF8
+$pluginSrcLines = $pluginSrc -split "`n"
+$pluginFmCount = 0
+$pluginBodyStart = 0
+for ($i = 0; $i -lt $pluginSrcLines.Count; $i++) {
+    if ($pluginSrcLines[$i] -match '^\s*---\s*$') {
+        $pluginFmCount++
+        if ($pluginFmCount -eq 2) { $pluginBodyStart = $i + 1; break }
+    }
+}
+$pluginBody = if ($pluginBodyStart -gt 0 -and $pluginBodyStart -lt $pluginSrcLines.Count) {
+    ($pluginSrcLines[$pluginBodyStart..($pluginSrcLines.Count - 1)] -join "`n")
+} else { "" }
+$pluginBody = $pluginBody -replace "`r`n", "`n" -replace "`r", "`n"
+
+$pluginFrontmatter = (@(
+    '---',
+    "name: $Slug",
+    "description: $(YamlQuote $Description)",
+    'metadata:',
+    "  display_name: $(YamlQuote $DisplayName)",
+    "  display_description: $(YamlQuote $DisplayDescription)",
+    '  icon: "./assets/icon.png"',
+    '---'
+) -join "`n") + "`n"
+
+# 执行边界等正文规则统一写在源 SKILL.md，这里不再按平台追加内容，避免两份正文分叉
+$pluginSkillContent = $pluginFrontmatter + $pluginBody.TrimEnd("`n") + "`n"
+WriteUtf8File (Join-Path $PluginSkillDir 'SKILL.md') $pluginSkillContent
+
+# ----- 打包插件 ZIP：以 plugin.json 为包根，路径使用正斜杠 -----
+$PluginZipPath = Join-Path $PluginPlatformDir "$PluginName.zip"
+if (Test-Path -LiteralPath $PluginZipPath) { Remove-Item -LiteralPath $PluginZipPath -Force }
+$pluginBaseLen = (Get-Item -LiteralPath $PluginDir).FullName.TrimEnd('\').Length + 1
+$pluginZipFiles = @()
+$pluginZipFiles += @(Get-Item -LiteralPath (Join-Path $PluginDir 'plugin.json'))
+foreach ($top in @('skills', 'com.doubao')) {
+    $pluginZipFiles += @(Get-ChildItem -LiteralPath (Join-Path $PluginDir $top) -Recurse -File -Force | Sort-Object FullName)
+}
+
+$pluginZip = [System.IO.Compression.ZipFile]::Open($PluginZipPath, [System.IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($f in $pluginZipFiles) {
+        $entryName = $f.FullName.Substring($pluginBaseLen).Replace('\', '/')
+        $null = [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($pluginZip, $f.FullName, $entryName, [System.IO.Compression.CompressionLevel]::Optimal)
+    }
+} finally {
+    $pluginZip.Dispose()
+}
+
+Write-Host "DouBaoPlugin PRODUCTION PACKAGE: doubaoplugin/$PluginName.zip"
+
 Write-Host ""
 Write-Host "SUMMARY:"
 Write-Host ("NAME_ID=" + $NameId)
@@ -433,6 +601,9 @@ Write-Host ("SKILLHUB_PRODUCTION_DIR=" + (Join-Path $PackageDir "skillhub\mcc-of
 Write-Host ("SKILLHUB_PRODUCTION_ZIP=" + (Join-Path $PackageDir "skillhub\mcc-offer-skill.zip"))
 Write-Host ("CLAWHUB_PRODUCTION_DIR=" + (Join-Path $PackageDir "clawhub\mcc-offer-skill"))
 Write-Host ("CLAWHUB_PRODUCTION_ZIP=" + (Join-Path $PackageDir "clawhub\mcc-offer-skill.zip"))
+Write-Host ("DOUBAOPLUGIN_PRODUCTION_DIR=" + $PluginDir)
+Write-Host ("DOUBAOPLUGIN_PRODUCTION_ZIP=" + $PluginZipPath)
+Write-Host ("DOUBAOPLUGIN_SKILL_DIR=" + $PluginSkillDir)
 Write-Host ("CLAUDE_PLUGIN=" + $claudePluginDir)
 Write-Host ("CURSOR_PLUGIN=" + $cursorPluginDir)
 Write-Host "PACKAGE=SUCCESS"

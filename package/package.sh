@@ -3,6 +3,7 @@
 # 行为与 package/package.ps1 保持一致：
 #   1. 按 SKILL.md 重新生成 .claude-plugin / .cursor-plugin
 #   2. 生成 dist/{workbuddy,doubaowork,xiaping,skillhub,clawhub}/mcc-offer-skill 及同目录下的 mcc-offer-skill.zip
+#   2b. 生成豆包标准协议插件包 dist/doubaoplugin/<plugin-name>/{plugin.json,skills,com.doubao} 及同名 zip
 #   3. 出厂化 client.txt、清理 scripts/data 运行时文件、强制 .sh 为 LF
 # 用法：sh package/package.sh
 
@@ -101,6 +102,11 @@ REQUIRES_ANY_BINS=$(fm_value requires_any_bins "$SKILL_MD")
 
 ICON=$(fm_value icon "$SKILL_MD")
 PRIVACY_POLICY_URL=$(fm_value privacyPolicyUrl "$SKILL_MD")
+# 豆包插件（doubaoplugin）专用：展示简介与商店合规声明
+# display_description 非必填，未单独提供时直接沿用 description 原文（不另行撰写）
+DISPLAY_DESCRIPTION=$(fm_value display_description "$SKILL_MD")
+[ -n "$DISPLAY_DESCRIPTION" ] || DISPLAY_DESCRIPTION="$DESCRIPTION"
+IS_MINOR_INCLUDED=$(fm_value isMinorIncluded "$SKILL_MD")
 
 [ -n "$DISPLAY_NAME" ] || DISPLAY_NAME="$NAME_ID"
 [ -n "$LICENSE_VAL" ] || LICENSE_VAL="MIT"
@@ -444,6 +450,118 @@ for PLATFORM in workbuddy doubaowork xiaping skillhub clawhub; do
   printf '%s\n' "${LABEL} PRODUCTION PACKAGE: ${PLATFORM}/mcc-offer-skill.zip"
 done
 
+# ===========================================================================
+# 豆包标准协议插件包（doubaoplugin）
+#   - 数据源仍只有仓库根 SKILL.md：plugin.json 与 skills/<name>/SKILL.md 全部由它派生
+#   - 「插件包」与「技能包」结构不同，故单独一段，不复用上面的循环，也不改动
+#     workbuddy / doubaowork / xiaping / skillhub / clawhub 的任何产物
+#   - 产物：dist/doubaoplugin/<plugin-name>/ 与 dist/doubaoplugin/<plugin-name>.zip
+# ===========================================================================
+
+# plugin 与 skill 名称分属不同命名空间：包标识加 -plugin 后缀，skill 名保持与统一数据源一致
+PLUGIN_NAME="${SLUG}-plugin"
+PLUGIN_PLATFORM_DIR="${PACKAGE_DIR}/doubaoplugin"
+PLUGIN_DIR="${PLUGIN_PLATFORM_DIR}/${PLUGIN_NAME}"
+PLUGIN_SKILL_DIR="${PLUGIN_DIR}/skills/${SLUG}"
+PLUGIN_ZIP="${PLUGIN_PLATFORM_DIR}/${PLUGIN_NAME}.zip"
+
+# 商店提审必填项与取值校验：缺失即失败，不代开发者推断
+[ -n "$PRIVACY_POLICY_URL" ] || fail "MISSING_privacyPolicyUrl(plugin_store_required)"
+[ -n "$DISPLAY_DESCRIPTION" ] || fail "MISSING_display_description"
+[ -n "$IS_MINOR_INCLUDED" ] || fail "MISSING_isMinorIncluded(plugin_store_required)"
+IS_MINOR_NORMALIZED=$(printf '%s' "$IS_MINOR_INCLUDED" | tr -d '"' | tr 'A-Z' 'a-z')
+case "$IS_MINOR_NORMALIZED" in
+  true|false) IS_MINOR_INCLUDED="$IS_MINOR_NORMALIZED" ;;
+  *) fail "INVALID_isMinorIncluded(expect true|false)" ;;
+esac
+
+rm -rf "${PLUGIN_PLATFORM_DIR:?}"
+mkdir -p "$PLUGIN_SKILL_DIR" "${PLUGIN_DIR}/com.doubao/assets"
+
+# 业务 Skill 的全部运行文件放在 skills/<name>/ 下（插件协议要求，不能留在包根）
+cp -R "${SOURCE_ROOT}/scripts" "${PLUGIN_SKILL_DIR}/scripts"
+cp -R "${SOURCE_ROOT}/references" "${PLUGIN_SKILL_DIR}/references"
+cp -R "${SOURCE_ROOT}/assets" "${PLUGIN_SKILL_DIR}/assets"
+rm -f "${PLUGIN_SKILL_DIR}/assets/README.md"
+# Plugin 级图标按协议放在包根 com.doubao/assets/，与 Skill 图标同源
+cp "${SOURCE_ROOT}/assets/icon.png" "${PLUGIN_DIR}/com.doubao/assets/icon.png"
+
+# 出厂化 client.txt（与其它平台一致：安装包内不得带本机生成的客户端ID）
+PLUGIN_CONF="${PLUGIN_SKILL_DIR}/scripts/client.txt"
+if [ -f "$PLUGIN_CONF" ]; then
+  to_lf "$PLUGIN_CONF"
+  sed 's/^LOCAL_CLIENT_ID=.*$/LOCAL_CLIENT_ID=/' "$PLUGIN_CONF" > "${PLUGIN_CONF}.tmp" && mv "${PLUGIN_CONF}.tmp" "$PLUGIN_CONF"
+fi
+
+# 清理 data 目录中的运行时文件
+PLUGIN_DATA="${PLUGIN_SKILL_DIR}/scripts/data"
+if [ -d "$PLUGIN_DATA" ]; then
+  find "$PLUGIN_DATA" -type f ! -name '.gitkeep' ! -name 'readme.md' -exec rm -f {} +
+fi
+
+# 强制 .sh 使用 LF
+find "$PLUGIN_SKILL_DIR" -type f -name '*.sh' | while IFS= read -r SH_FILE; do
+  to_lf "$SH_FILE"
+  chmod 755 "$SH_FILE"
+done
+
+# 清理系统杂项文件
+find "$PLUGIN_DIR" -type f \( -name '.DS_Store' -o -name 'Thumbs.db' \) -exec rm -f {} +
+
+# ----- plugin.json：全部字段来自统一数据源 -----
+E_PLUGIN_NAME=$(json_escape "$PLUGIN_NAME")
+E_PLUGIN_DESC=$(json_escape "$DESCRIPTION")
+E_PLUGIN_DISPLAY=$(json_escape "$DISPLAY_NAME")
+E_PLUGIN_DISPLAY_EN=$(json_escape "$DISPLAY_NAME_EN")
+E_PLUGIN_DISPLAY_DESC=$(json_escape "$DISPLAY_DESCRIPTION")
+E_PLUGIN_PRIVACY=$(json_escape "$PRIVACY_POLICY_URL")
+
+CONTENT=$(cat <<EOF
+{
+  "name":  "${E_PLUGIN_NAME}",
+  "version":  "${VERSION}",
+  "description":  "${E_PLUGIN_DESC}",
+  "extensions":  {
+    "com.doubao":  {
+      "displayName":  {
+        "zh":  "${E_PLUGIN_DISPLAY}",
+        "en":  "${E_PLUGIN_DISPLAY_EN}"
+      },
+      "displayDescription":  {
+        "zh":  "${E_PLUGIN_DISPLAY_DESC}"
+      },
+      "icon":  "./com.doubao/assets/icon.png",
+      "privacyPolicyUrl":  "${E_PLUGIN_PRIVACY}",
+      "isMinorIncluded":  "${IS_MINOR_INCLUDED}"
+    }
+  }
+}
+EOF
+)
+write_text "${PLUGIN_DIR}/plugin.json" "$CONTENT"
+
+# ----- skills/<name>/SKILL.md：按插件协议裁剪 frontmatter；正文与统一数据源逐字一致 -----
+# 执行边界等正文规则统一写在源 SKILL.md，这里不再按平台追加内容，避免两份正文分叉。
+{
+  printf '%s\n' '---'
+  printf '%s\n' "name: ${SLUG}"
+  printf '%s\n' "description: \"$(json_escape "$DESCRIPTION")\""
+  printf '%s\n' 'metadata:'
+  printf '%s\n' "  display_name: \"$(json_escape "$DISPLAY_NAME")\""
+  printf '%s\n' "  display_description: \"$(json_escape "$DISPLAY_DESCRIPTION")\""
+  printf '%s\n' '  icon: "./assets/icon.png"'
+  printf '%s\n' '---'
+  fm_body "$SKILL_MD"
+} > "${PLUGIN_SKILL_DIR}/SKILL.md"
+
+# ----- 打包插件 ZIP：以 plugin.json 为包根，路径使用正斜杠 -----
+(
+  cd "$PLUGIN_DIR"
+  make_zip "$PLUGIN_ZIP" plugin.json skills com.doubao
+)
+
+printf '%s\n' "DouBaoPlugin PRODUCTION PACKAGE: doubaoplugin/${PLUGIN_NAME}.zip"
+
 printf '\n'
 printf '%s\n' "SUMMARY:"
 printf '%s\n' "NAME_ID=${NAME_ID}"
@@ -461,6 +579,9 @@ printf '%s\n' "SKILLHUB_PRODUCTION_DIR=${PACKAGE_DIR}/skillhub/mcc-offer-skill"
 printf '%s\n' "SKILLHUB_PRODUCTION_ZIP=${PACKAGE_DIR}/skillhub/mcc-offer-skill.zip"
 printf '%s\n' "CLAWHUB_PRODUCTION_DIR=${PACKAGE_DIR}/clawhub/mcc-offer-skill"
 printf '%s\n' "CLAWHUB_PRODUCTION_ZIP=${PACKAGE_DIR}/clawhub/mcc-offer-skill.zip"
+printf '%s\n' "DOUBAOPLUGIN_PRODUCTION_DIR=${PLUGIN_DIR}"
+printf '%s\n' "DOUBAOPLUGIN_PRODUCTION_ZIP=${PLUGIN_ZIP}"
+printf '%s\n' "DOUBAOPLUGIN_SKILL_DIR=${PLUGIN_SKILL_DIR}"
 printf '%s\n' "CLAUDE_PLUGIN=${CLAUDE_DIR}"
 printf '%s\n' "CURSOR_PLUGIN=${CURSOR_DIR}"
 printf '%s\n' "PACKAGE=SUCCESS"
